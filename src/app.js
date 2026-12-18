@@ -88,7 +88,8 @@ function rules() {
     <h3>身份配置</h3><p>点击人数预设可直接套用推荐配置。每种身份都能单独增减，同一身份可以有多人。狼人和好人阵营各需至少一人。平民和各神职可设为零。</p><p>每位预言家独立查验，守卫各自遵守不能连续守同一人的限制。每位女巫各有一瓶解药和一瓶毒药，同时用药时各自消耗。多人重复毒杀只算一次出局。</p>
     <h3>发牌与重开</h3><p>每局开始时按当前配置重新洗牌，所有座位抽到同一种身份的机会相同。每局独立随机，可能连续抽到相同身份。刷新重连会恢复本局身份，不会重新发牌。</p>
     <h3>提前结束</h3><p>房主可在对局底部点「提前结束本局」。确认后立即停止计时，公开身份和已有记录，不判胜负。所有人留在房间里，可以再来一局。</p>
-    <h3>昼夜流程</h3><p>狼队、预言家、守卫、禁言长老和猎魔人同时行动，然后狼美人魅惑、女巫用药。狼队按最高票袭击一人，并列时随机选择。狼王可成为狼刀目标。天亮后从随机座位开始依次发言。</p>
+    <h3>昼夜流程</h3><p>狼队、预言家、守卫、禁言长老和猎魔人同时行动，然后狼美人魅惑、女巫用药。天亮后从随机座位开始依次发言。</p>
+    <h3>狼队袭击</h3><p>最高票并列时，所有存活狼人只在并列目标中重新投票。再次平票就继续重选，每次重新计时。超时未投视为弃票，全员弃票则当晚不袭击。狼王可成为狼刀目标。</p>
     <p>发言期间，符合条件的玩家可直接在自己的手机上发动决斗或自爆。先提交的有效技能先结算。枪击可以连锁，开枪不公开猎人或狼王身份，所有出局技能结算后再判胜负。</p>
     <h3>投票与 PK</h3><p>存活玩家每轮一票，不能投自己。全部提交或倒计时结束后公开票型。超时视为弃票或不行动。最高票并列时由平票者发言，其余人复投。再次平票、全员同票或全员弃票则无人出局。</p>
     <h3>胜利条件</h3><p>淘汰所有狼人，好人获胜。屠边模式下狼人淘汰全部平民或全部神职即可获胜。开局人数为零的类别不参与屠边判定。屠城模式下狼人须淘汰全部好人。双方同时出局判好人胜。</p>
@@ -167,7 +168,7 @@ function roster(s,select=false) {
     if(!p)return '<span class="seat empty">'+icon('Users',17)+id+'号待加入</span>'
     const edit=s.me===id || (s.phase==='lobby' && s.me===1)
     const target=select && s.options.includes(id)
-    const tag=s.phase==='over'?names[p.role]:!p.alive?'出局':!p.online?'离线':p.role==='fool'?'白痴':s.muted?.includes(id)?'禁言':id===s.me?'我':s.pack?.includes(id)?'同伴':id===1?'房主':''
+    const tag=s.phase==='over'?names[p.role]:!p.alive?'出局':s.wolfTie?.includes(id)?'候选':!p.online?'离线':p.role==='fool'?'白痴':s.muted?.includes(id)?'禁言':id===s.me?'我':s.pack?.includes(id)?'同伴':id===1?'房主':''
     const label='<span>'+id+'号 <em>'+tag+'</em></span><b>'+esc(p.name)+'</b>'
     return btn(target?'pick:'+id:id===s.me?'mySeat':'kick:'+id,label,'seat '+(!p.alive?'dead ':'')+(selected===id||s.order?.[0]===id?'on ':'')+(s.me===id?'self':''),!target&&!edit)
   }).join('')}</div>`
@@ -241,6 +242,7 @@ function play(s) {
     }else if(phase==='night'){
       action=s.pack?'袭击':{seer:'查验',guard:'守护',elder:'禁言',slayer:'狩猎'}[role]
       if(own.alive && s.pack)body='<p>狼队：'+s.pack.join('、')+' 号</p>'
+      if(s.wolfTie)body+=`<h2>袭击平票 · 第 ${s.wolfRevotes} 次重选</h2><p class="gold">候选：${s.wolfTie.join('、')} 号 · 已投票 ${s.done}/${s.required}</p>`
       if(role==='guard' && s.lastGuard)body='<p>上一晚守护了 '+s.lastGuard+' 号</p>'
       if(role==='elder' && s.lastMute)body='<p>上一晚禁言了 '+s.lastMute+' 号</p>'
       if(role==='slayer' && s.day===1)body='<p>从第二晚开始可以狩猎</p>'

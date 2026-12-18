@@ -121,7 +121,7 @@ function night(r) {
   }
   r.exile=0; r.muted=[]; r.hunted=[]; r.announcements=[]
   r.tied=[]; r.dead=[]; r.result=null
-  r.kill=0; r.protected=[]; r.poisoned=[]
+  r.kill=0; r.protected=[]; r.poisoned=[]; r.wolfTie=[]; r.wolfRevotes=0
   r.saved=false
   enter(r,'night',r.config.time)
 }
@@ -262,13 +262,30 @@ function medicine(r) {
   if(r.config.gods.includes('witch'))enter(r,'witch',20)
   else dawn(r)
 }
+function resolveAttack(r) {
+  const wolves=living(r).filter(isWolf)
+  const lead=leaders(wolves.map(p=>r.moves[p.id]))
+  if(lead.length>1) {
+    r.wolfTie=lead
+    r.wolfRevotes=(r.wolfRevotes||0)+1
+    record(r,'狼队袭击平票，重选目标：'+seats(lead),true)
+    // Keep other roles' submissions. Resolve them once, after the last ballot.
+    const moves=r.moves
+    for(const wolf of wolves)delete moves[wolf.id]
+    enter(r,'night',r.config.time)
+    r.moves=moves
+    return false
+  }
+  r.wolfTie=[]
+  r.kill=lead[0]||0
+  record(r,'狼人'+(r.kill?'袭击'+r.kill+'号':'未行动'),true)
+  return true
+}
 export function advance(r) {
   switch(r.phase) {
     case 'deal': night(r);break
     case 'night': {
-      const lead=leaders(living(r).filter(isWolf).map(p=>r.moves[p.id]))
-      r.kill=lead.length?lead[random(lead.length)]:0
-      record(r,'狼人'+(r.kill?'袭击'+r.kill+'号':'未行动'),true)
+      if(!resolveAttack(r))break
       for(const guard of living(r).filter(p=>p.role==='guard')) {
         guard.lastGuard=r.moves[guard.id]||0
         if(!guard.lastGuard)continue
@@ -336,7 +353,9 @@ function actors(r) {
   const ps=living(r)
   switch(r.phase) {
     case 'deal':return ps
-    case 'night':return ps.filter(p=>isWolf(p)||['seer','guard','elder'].includes(p.role)||(p.role==='slayer'&&r.day>=2))
+    case 'night':
+      if(r.wolfTie?.length)return ps.filter(isWolf)
+      return ps.filter(p=>isWolf(p)||['seer','guard','elder'].includes(p.role)||(p.role==='slayer'&&r.day>=2))
     case 'charm':return ps.filter(p=>p.role==='beauty')
     case 'witch':return ps.filter(p=>p.role==='witch')
     case 'talk':return [find(r,r.order[0])]
@@ -355,6 +374,7 @@ function options(r,p) {
     case 'shot':return [0,...ids(others)]
     case 'witch':return [0,...(p.save && r.kill && (p.id!==r.kill||r.day===1)?[-1]:[]),...(p.poison?ids(others):[])]
     case 'night':
+      if(r.wolfTie?.length)return [0,...r.wolfTie]
       if(isWolf(p))return [0,...ids(living(r).filter(t=>!isWolf(t)||t.role==='king'))]
       if(p.role==='guard') return [0,...ids(living(r)).filter(n=>n!==p.lastGuard)]
       if(p.role==='elder')return [0,...ids(others.filter(t=>t.id!==p.lastMute))]
@@ -415,6 +435,13 @@ export function view(r,p) {
     players:r.players.map(({id,name,alive,online,role,revealed})=>({id,name,alive,online,role:over||revealed?role:undefined})),
     log:r.log.filter(e=>over||!e.privateLog)}
   if(isWolf(p))v.pack=ids(r.players.filter(isWolf))
+  if(phase==='night' && r.wolfTie?.length && p.alive && isWolf(p)) {
+    const wolves=actors(r)
+    v.wolfTie=[...r.wolfTie]
+    v.wolfRevotes=r.wolfRevotes
+    v.done=wolves.filter(w=>Object.hasOwn(r.moves,w.id)).length
+    v.required=wolves.length
+  }
   if(p.role==='beauty')v.charm=p.charm
   if(p.role==='elder')v.lastMute=p.lastMute
   if(p.role==='witch') Object.assign(v,{save:p.save,poison:p.poison,kill:phase==='witch'&&p.alive&&p.save?r.kill:undefined})
