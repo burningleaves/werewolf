@@ -1,6 +1,6 @@
 import { Users, ScrollText, Swords, Crown, LogIn, X, Plus, Minus, Volume2, VolumeX, BookOpen, SlidersHorizontal, ChevronRight, Pencil, Moon, Sun, Eye, History, LogOut, Check, Copy, QrCode, Timer, RotateCcw, Vote, Shield, Mic, CirclePlus, Dices, ArrowRight, ChevronDown } from 'lucide'
 import QRCode from 'qrcode'
-import { names, gods, preset, valid } from './game.js'
+import { names, roles, preset, valid, adjust, count, allocated } from './game.js'
 import { connect } from './network.js'
 
 const icons={Users,ScrollText,Swords,Crown,LogIn,X,Plus,Minus,Volume2,VolumeX,BookOpen,SlidersHorizontal,ChevronRight,Pencil,Moon,Sun,Eye,History,LogOut,Check,Copy,QrCode,Timer,RotateCcw,Vote,Shield,Mic,CirclePlus,Dices,ArrowRight,ChevronDown}
@@ -17,7 +17,7 @@ const descriptions={
   villager:'夜间无需操作。白天根据发言寻找狼人，投票放逐可疑玩家。',
   seer:'每晚查验一名未验过的其他玩家，得知对方是狼人还是好人。',
   witch:'解药、毒药各一瓶，每晚最多用一瓶。只有首夜可以自救，用完解药后不再得知袭击目标。',
-  hunter:'被袭击或放逐出局时，可以开枪带走一人。被毒杀时不能开枪。',
+  hunter:'被袭击、放逐或被其他猎人开枪带走时，可以开枪带走一人。被毒杀时不能开枪。',
   guard:'每晚守护一人免遭狼袭，可以自守，不能连续守同一人。守护与解药同时生效也能救人。'
 }
 const inviteCode=location.hash.match(/^#(\d{6})$/)?.[1]||''
@@ -70,9 +70,10 @@ function modal(title,content) {
 function rules() {
   modal('玩法说明',`<h3>每人一部手机</h3><p>由一人创建房间，其他人扫码或输入房间号。进房后可改昵称。人齐后房主开始游戏，系统随机发牌。请在线下或自己的语音通话里交流。</p>
     <p>房主也参与游戏。房主手机负责计时与同步，请保持网页在前台。断线后用原标签页刷新重连。</p>
+    <h3>身份配置</h3><p>点击人数预设可直接套用推荐配置。每种身份都能单独增减，同一身份可以有多人。狼人和好人阵营各需至少一人。平民和各神职可设为零。</p><p>每位预言家独立查验，守卫各自遵守不能连续守同一人的限制。每位女巫各有一瓶解药和一瓶毒药，同时用药时各自消耗。多人重复毒杀只算一次出局。</p>
     <h3>昼夜流程</h3><p>确认身份后入夜。狼人、预言家、守卫同时行动，随后女巫用药。天亮公布出局名单，存活玩家从随机座位开始按序发言，发言人可提前结束。</p>
     <h3>投票与 PK</h3><p>存活玩家每轮一票，不能投自己。全部提交或倒计时结束后公开票型。超时视为弃票或不行动。最高票并列时由平票者发言，其余人复投。再次平票、全员同票或全员弃票则无人出局。</p>
-    <h3>胜利条件</h3><p>淘汰所有狼人，好人获胜。屠边模式下狼人淘汰全部平民或全部在场神职即可获胜。屠城模式下狼人须淘汰全部好人。双方同时出局判好人胜。</p>
+    <h3>胜利条件</h3><p>淘汰所有狼人，好人获胜。屠边模式下狼人淘汰全部平民或全部神职即可获胜。开局人数为零的类别不参与屠边判定。屠城模式下狼人须淘汰全部好人。双方同时出局判好人胜。</p>
     <h3>角色图鉴</h3>${Object.keys(names).map(g=>roleInfo(g)).join('')}`)
 }
 const roleInfo=g=>`<div class="info">${portrait(g)}<div><b>${names[g]}</b><p>${descriptions[g]}</p></div></div>`
@@ -80,37 +81,44 @@ function tools(){
   $('tools').innerHTML=btn('sound',icon(sound?'Volume2':'VolumeX'),'tool',false,sound?'关闭提示音':'开启提示音')+
     btn('rules',icon('BookOpen',18)+'玩法说明','tool')+(state?btn('exit',icon('LogOut',18),'tool',false,'离开房间'):'')
 }
-const countLabels={total:'玩家人数',wolves:'狼人',villagers:'平民',gods:'神职'}
-function adjust(key,by){
-  const c={...cfg,gods:[...cfg.gods]}
-  const changeGod=n=>{if(n>0)c.gods.push(gods.find(g=>!c.gods.includes(g)));else c.gods.pop()}
-  if(key==='total') Object.assign(c,preset(c.total+by))
-  if(key==='wolves') {c.wolves+=by;c.villagers-=by}
-  if(key==='gods'){changeGod(by);c.villagers-=by}
-  if(key==='villagers'){
-    c.villagers+=by
-    if((by>0&&c.gods.length)||(by<0&&c.gods.length<4))changeGod(-by)
-    else c.wolves-=by
-  }
-  if(key==='gods' && c.gods.length===cfg.gods.length)return null
-  return valid(c)?c:null
+let draft
+function stepper(c,key) {
+  const one=n=>btn('step:'+key+':'+n,icon(n>0?'Plus':'Minus',18),'step',adjust(c,key,n)===c,(n>0?'增加':'减少')+(key==='total'?'玩家人数':names[key]))
+  return '<div class="stepper">'+one(-1)+'<strong>'+(key==='total'?c.total:count(c,key))+'</strong>'+one(1)+'</div>'
 }
-function stepper(key) {
-  const one=n=>btn('step:'+key+':'+n,icon(n>0?'Plus':'Minus',18),'step',!adjust(key,n),(n>0?'增加':'减少')+countLabels[key])
-  return `<div class="stepper">${one(-1)}<strong>${key==='gods'?cfg.gods.length:cfg[key]}</strong>${one(1)}</div>`
+function roleGrid(c,editing=false) {
+  const used=allocated(c), diff=c.total-used
+  const error=diff>0?'还差 '+diff+' 人':diff<0?'多出 '+(-diff)+' 人':c.wolves<1?'请至少配置 1 名狼人':c.wolves>=c.total?'请至少配置 1 名好人':''
+  const remedy=diff>0?btn('fill','补为平民','link'):diff<0 && !editing && used<=18?btn('resize','改为 '+used+' 人局','link'):''
+  const cards=roles.map(role=>'<div class="faction '+role+'Row'+(count(c,role)?'':' unused')+'">'+portrait(role)+'<b>'+names[role]+'</b>'+stepper(c,role)+'</div>').join('')
+  return '<div class="line allocation"><h3>'+icon('Swords')+'身份配置 <span class="'+(error?'warn':'')+'">'+used+' / '+c.total+'</span></h3>'+
+    btn('resetRoles',icon('RotateCcw',14)+'恢复推荐','link')+'</div><div class="factions">'+cards+'</div>'+
+    (error?'<div class="line imbalance" role="status">'+error+remedy+'</div>':c.wolves*2>=c.total?'<p class="imbalance">狼人已占半数或更多，建议减少狼人以平衡对局。</p>':'')
 }
 function config() {
-  const row=(k,role,desc)=>`<div class="faction ${role}Row">${portrait(role)}
-    <div><b>${countLabels[k]}</b><small>${desc}</small></div>${stepper(k)}</div>`
-  return `<div class="line"><h3>${icon('Users')}玩家人数</h3>${stepper('total')}</div>
-    <div class="options presets">${[6,8,9,10,12].map(n=>btn('preset:'+n,n+' 人',cfg.total===n?'on':'')).join('')}</div>
-    <div class="divider"></div>
-    <div class="line"><h3>${icon('Swords')}阵营配置</h3>${btn('gods','神职设置'+icon('ChevronRight',15),'link')}</div>
-    <div class="factions">
-    ${row('wolves','wolf','狼人阵营')}${row('villagers','villager','好人阵营')}${row('gods','seer',cfg.gods.map(g=>names[g]).join('、')||'未启用神职')}
-    </div>
-    ${btn('settings',icon('SlidersHorizontal')+'对局设置<span>发言 '+cfg.speech+' 秒 · '+(cfg.win==='edge'?'屠边':'屠城')+'</span>'+icon('ChevronRight',16),'settings')}
-    ${primary('create','创建房间','Crown')}`
+  return '<div class="line"><h3>'+icon('Users')+'玩家人数</h3>'+stepper(cfg,'total')+'</div>'+
+    '<div class="options presets">'+[6,8,9,10,12].map(n=>btn('preset:'+n,n+' 人',cfg.total===n?'on':'',false,n+' 人推荐配置')).join('')+'</div>'+
+    '<div class="divider"></div>'+roleGrid(cfg)+
+    btn('settings',icon('SlidersHorizontal')+'对局设置<span>发言 '+cfg.speech+' 秒 · '+(cfg.win==='edge'?'屠边':'屠城')+'</span>'+icon('ChevronRight',16),'settings')+
+    primary('create','创建房间','Crown',!valid(cfg))
+}
+function editRoles() {
+  const html=roleGrid(draft,true)+primary('applyRoles','保存并同步','Check',!valid(draft))
+  if(sheet.open && $('draft')) $('draft').innerHTML=html
+  else modal('调整身份','<div id="draft">'+html+'</div>')
+}
+function changeRoles(a,k,v){
+  const c=state?draft:cfg
+  let next=c
+  if(a==='preset'||a==='resetRoles')next={...c,...preset(a==='preset'?+k:c.total)}
+  if(a==='step')next=adjust(c,k,+v)
+  if(a==='fill')next={...c,villagers:c.villagers+c.total-allocated(c)}
+  if(a==='resize')next={...c,total:allocated(c)}
+  if(state) {draft=next;editRoles()}
+  else {cfg=next;render()}
+}
+function lineup(c) {
+  return roles.filter(r=>count(c,r)).map(r=>names[r]+' × '+count(c,r)).join(' · ')
 }
 function settings() {
   const choice=(k,label,values)=>`<h3>${label}</h3><div class="options">${values.map(([val,txt])=>btn('set:'+k+':'+val,txt,cfg[k]===val?'on':'')).join('')}</div>`
@@ -118,10 +126,7 @@ function settings() {
   modal('对局设置',choice('speech','每人发言时长',seconds([30,60,90,120]))+
     choice('time','夜间行动与投票时长',seconds([20,30,45,60]))+
     choice('win','狼人获胜条件',[['edge','屠边'],['all','屠城']])+
-    '<p>'+(cfg.win==='edge'?'淘汰全部平民或全部在场神职。':'淘汰全部好人。')+'女巫用药另计 20 秒。</p>'+primary('close','完成','Check'))
-}
-function godSet() {
-  modal('神职设置',`<p>已选 ${cfg.gods.length} 位神职，平民人数随选择自动调整。</p>${gods.map(g=>btn('god:'+g,roleInfo(g)+'<span class="check">'+(cfg.gods.includes(g)?icon('Check',16):'')+'</span>','choice '+(cfg.gods.includes(g)?'picked':''))).join('')}${primary('close','完成','Check')}`)
+    '<p>'+(cfg.win==='edge'?'淘汰全部平民或全部神职，未配置的类别不计。':'淘汰全部好人。')+'女巫用药另计 20 秒。</p>'+primary('close','完成','Check'))
 }
 const nameInput=()=>`<input id="nickname" placeholder="选填，默认使用座位号" autocomplete="off" maxlength="10" value="${esc(nickname)}">`
 function home(){
@@ -144,7 +149,8 @@ function roster(s,select=false) {
 function lobby(s){
   const c=s.config, host=s.me===1, ready=s.players.length===c.total&&s.players.every(p=>p.online)
   return `<div class="roomCode"><small>房间号</small><strong>${s.code}</strong>${btn('invite',icon('QrCode')+'邀请好友','soft')}</div>
-    <p class="center">${c.total} 人 · ${c.wolves} 狼人 · ${c.villagers} 平民 · ${c.gods.length} 神职 · ${c.win==='edge'?'屠边':'屠城'}<br>${c.gods.map(g=>names[g]).join('、')||'无神职'} · 发言 ${c.speech} 秒</p>
+    <div class="line setup"><span>${c.total} 人 · ${c.win==='edge'?'屠边':'屠城'} · 发言 ${c.speech} 秒</span>${host?btn('editRoles',icon('Pencil',14)+'调整身份','link'):''}</div>
+    <p class="lineup">${lineup(c)}</p>
     <div class="line"><h3>${icon('Users')}玩家 ${s.players.length}/${c.total}</h3>${btn('rename',icon('Pencil',15)+'修改昵称','link')}</div>
     ${roster(s)}<p class="center">${host?'请保持房主页面在前台，点击其他座位可移出玩家。':'请保持页面开启，等待房主开始游戏。'}</p>
     ${host?primary('start',ready?'开始游戏':'等待玩家到齐','Dices',!ready):''}`
@@ -236,18 +242,14 @@ document.addEventListener('click',async e=>{
     case 'createTab':case 'joinTab':
       if($('code')){codeInput=$('code').value;saveName()}
       tab=a==='createTab'?'create':'join';break
-    case 'preset':Object.assign(cfg,preset(+k));break
-    case 'step':cfg=adjust(k,+v)||cfg;break
+    case 'preset':case 'resetRoles':case 'step':case 'fill':case 'resize':return changeRoles(a,k,v)
+    case 'editRoles':draft=state.config;return editRoles()
+    case 'applyRoles':
+      if(!valid(draft))return
+      cfg=draft;sheet.close();return submit('configure',{config:draft})
     case 'settings':return settings()
     case 'set':cfg[k]=k==='win'?v:+v;render();return settings()
-    case 'gods':return godSet()
-    case 'god':{
-      const has=cfg.gods.includes(k)
-      if(!has&&cfg.villagers===1)return notice('至少需要一名平民')
-      cfg.gods=has?cfg.gods.filter(g=>g!==k):[...cfg.gods,k]
-      cfg.villagers+=has?1:-1;render();return godSet()
-    }
-    case 'create':return net.create(cfg,nickname)
+    case 'create':if(valid(cfg))net.create(cfg,nickname);return
     case 'join':
       codeInput=$('code').value.trim();saveName()
       if(!/^\d{6}$/.test(codeInput))return notice('请输入 6 位数字房间号')
@@ -272,10 +274,9 @@ document.addEventListener('click',async e=>{
     case 'start':case 'again':return submit(a)
     case 'pick':selected=+k;break
     case 'move':return submit('move',{value:+k})
-    case 'identity':return modal('我的身份 · '+state.me+' 号',privateInfo(state))
+    case 'identity':return modal('我的身份 · '+state.me+' 号',privateInfo(state)+'<h3>本局配置</h3><p>'+lineup(state.config)+'</p>')
     case 'log':return modal('对局记录',state.log.map(l=>'<p>第 '+l.day+' 轮　'+esc(l.text)+'</p>').join('')||'<p>暂无公开记录</p>')
   }
   render()
 })
 if(!net.resume(inviteCode)) render()
-

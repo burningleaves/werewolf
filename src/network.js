@@ -153,6 +153,16 @@ export function connect({update,status,notice,exit}) {
       ready=true
       if(session.host) {
         host=session.host
+        // An in-progress game saved by the original single-role version.
+        if(host.save!==undefined && !host.poisoned) {
+          host.protected=host.guard?[host.guard]:[]
+          host.poisoned=host.toxin?[host.toxin]:[]
+          for(const p of host.players) {
+            if(p.role==='witch')Object.assign(p,{save:host.save,poison:host.poison})
+            if(p.role==='guard')p.lastGuard=host.lastGuard
+          }
+          if(host.phase==='shotResult')host.shooter=0
+        }
         for(const p of host.players) p.online=p.id===1
         expire();broadcast()
       }
