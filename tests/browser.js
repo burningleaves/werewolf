@@ -117,8 +117,46 @@ try{
  await click(h,'again');await same('玩家 5/5')
  await same('星河');await same('月光')
  await same('预言家 × 2')
+ // A completely disjoint deck makes stale identity views observable on every phone.
+ await click(h,'editRoles')
+ for(const role of ['wolf','seer','seer','villager','villager'])await click(h,'step:'+role+':-1')
+ for(let i=0;i<4;i++)await click(h,'step:guard:1')
+ await click(h,'category:1');await click(h,'step:white:1');await click(h,'applyRoles')
+ await same('白狼王 × 1')
+ for(const match of [2,3]){
+   await click(h,'start');await same('第 '+match+' 局 · 确认身份')
+   const dealt=await all(p=>p.locator('.phase .info b').innerText())
+   assert.equal(dealt.filter(name=>name==='守卫').length,4)
+   assert.equal(dealt.filter(name=>name==='白狼王').length,1)
+   console.log('match',match,'dealt',dealt)
+   const white=pages[dealt.indexOf('白狼王')], target=await id(white)
+   // All four guests must confirm successfully before the host presses anything.
+   await Promise.all(pages.slice(1).map(p=>click(p,'move:0')))
+   await same('已确认 4/5')
+   assert.deepEqual(await all(p=>p.locator('.phase .info b').innerText()),dealt)
+   await click(h,'move:0');await same('夜间行动')
+   await all(async p=>{
+     assert.equal(byId[await id(p)],p)
+     await click(p,'pick:0');await click(p,'move:0')
+   })
+   await same('昨夜是平安夜')
+   for(let i=0;i<5;i++){
+     await h.waitForFunction(n=>document.querySelector('.phase p')?.textContent.split('→').length===n,5-i)
+     await click(byId[parseInt(await h.locator('.phase h2').innerText())],'move:0')
+   }
+   await same('放逐投票')
+   await all(async p=>{
+     const pick=p===white?0:target
+     await click(p,'pick:'+pick);await click(p,'move:'+pick)
+   })
+   await same(target+'号被放逐');await same('好人阵营获胜')
+   await click(h,'again');await same('玩家 5/5')
+   await same('星河');await same('月光')
+   await same('守卫 × 4')
+   console.log('match',match,'all actions and rematch OK')
+ }
  assert.deepEqual(errors,[])
- console.log('5-player synchronized win and rematch OK')
+ console.log('5 players completed 3 matches on the same connections')
 } catch(e){
  console.log(errors)
  for(const [i,p] of pages.entries())if(p)console.log(i,(await p.locator('body').innerText({timeout:2000}).catch(()=>'' )).slice(0,220))

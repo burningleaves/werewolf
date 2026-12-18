@@ -41,7 +41,18 @@ export function valid(c) {
 }
 export function room(code,config,key,name) {
   if (!valid(config)) throw Error('请检查人数和阵营配置')
-  return {code,config,phase:'lobby',seq:0,players:[player(1,key,name)],log:[],day:0,end:0}
+  return lobby(code,config,[player(1,key,name)],0,1)
+}
+function lobby(code,config,players,seq,match) {
+  return {code,config,phase:'lobby',seq,match,players,log:[],day:0,end:0}
+}
+function rematch(r) {
+  const seats=r.players.filter(p=>p.online).map(p=>player(p.id,p.key,p.name))
+  // Keep the room reference and advance the sequence to reject late actions.
+  // Recreate everything else so no previous role, effect or vote survives.
+  const next=lobby(r.code,r.config,seats,r.seq+1,(r.match??1)+1)
+  for(const field of Object.keys(r))delete r[field]
+  Object.assign(r,next)
 }
 export function cleanName(name) { return typeof name==='string'? Array.from(name.replace(/[\p{C}]/gu,'').trim()).slice(0,10).join('').trim():'' }
 function player(id,key,name) {
@@ -70,13 +81,29 @@ function enter(r,phase,seconds=0) {
   r.end=seconds?Date.now()+seconds*1000:0
   r.moves={}
 }
-function random(n) {return Math.floor(crypto.getRandomValues(new Uint32Array(1))[0]/4294967296*n)}
+// Use only whole groups of n equally likely values, including for non-power-of-two deck sizes.
+function random(n) {
+  const limit=2**32-(2**32 % n)
+  const sample=new Uint32Array(1)
+  do {crypto.getRandomValues(sample)} while(sample[0]>=limit)
+  return sample[0]%n
+}
+export function shuffledDeck(config) {
+  const deck=roles.flatMap(role=>Array(count(config,role)).fill(role))
+  for(let i=deck.length-1;i>0;i--){
+    const j=random(i+1)
+    const card=deck[i]
+    deck[i]=deck[j]
+    deck[j]=card
+  }
+  return deck
+}
 function start(r) {
   const c=r.config
   if(r.players.length!==c.total || !r.players.every(p=>p.online)) return false
-  const deck=roles.flatMap(role=>Array(count(c,role)).fill(role))
-  for(const p of r.players) {
-    p.role=deck.splice(random(deck.length),1)[0]
+  const deck=shuffledDeck(c)
+  for(const [i,p] of r.players.entries()) {
+    p.role=deck[i]
     if(p.role==='witch')Object.assign(p,{save:true,poison:true})
     if(p.role==='guard')p.lastGuard=0
   }
@@ -356,9 +383,7 @@ export function act(r,p,a) {
     return false
   }
   if(r.phase==='over' && a.type==='again' && p.id===1) {
-    r.players=r.players.filter(t=>t.online).map(t=>player(t.id,t.key,t.name))
-    r.day=0; r.log=[]; r.result=null; r.winner=''; r.tied=[]
-    enter(r,'lobby')
+    rematch(r)
     return true
   }
   if(a.type==='skill')return interrupt(r,p,a.value)
@@ -374,9 +399,10 @@ export function act(r,p,a) {
 }
 // Construct a separate view for every phone. Never broadcast the authority's snapshot.
 export function view(r,p) {
+  if(!r.players.includes(p))throw Error('无效的玩家记录')
   const {code,config,phase,seq,day,end,winner,result,tied}=r
   const over=phase==='over', mine=r.moves?.[p.id]
-  const v={code,config,phase,seq,day,end,winner,result,tied,now:Date.now(),me:p.id,role:p.role,
+  const v={code,config,phase,seq,match:r.match??1,day,end,winner,result,tied,now:Date.now(),me:p.id,role:p.role,
     checks:p.checks,move:mine,options:options(r,p),
     players:r.players.map(({id,name,alive,online,role,revealed})=>({id,name,alive,online,role:over||revealed?role:undefined})),
     log:r.log.filter(e=>over||!e.privateLog)}

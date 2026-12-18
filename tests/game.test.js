@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {room,join,advance,act,view,preset,valid,gods,special,adjust,roles,count,allocated} from '../src/game.js'
+import {room,join,advance,act,view,preset,valid,gods,special,adjust,roles,count,allocated,shuffledDeck} from '../src/game.js'
 function create(roles,win='edge'){
  const config={total:roles.length,wolves:roles.filter(r=>r==='wolf').length,special:roles.filter(r=>special.includes(r)),villagers:roles.filter(r=>r==='villager').length,gods:roles.filter(r=>gods.includes(r)),win,time:30,speech:60}
  const r=room('123456',config,'secret1','')
@@ -14,6 +14,60 @@ const move=(r,id,value)=>act(r,r.players[id-1],{type:'move',seq:r.seq,value})
 const play=(r,id,value)=>assert.equal(move(r,id,value),true)
 const state=(r,id)=>view(r,r.players[id-1])
 const small=['wolf','villager','villager','villager','seer']
+test('all 120 shuffle paths for five unique roles yield distinct permutations',t=>{
+ const config={total:5,wolves:1,villagers:1,gods:['seer','guard','hunter']}
+ const permutations=new Set()
+ let draws=[]
+ t.mock.method(crypto,'getRandomValues',sample=>{
+   assert.ok(draws.length>0)
+   sample[0]=draws.shift()
+   return sample
+ })
+ for(let a=0;a<5;a++)for(let b=0;b<4;b++)for(let c=0;c<3;c++)for(let d=0;d<2;d++){
+   // The first value must be rejected for a five-card deck.
+   draws=[0xffffffff,a,b,c,d]
+   const deck=shuffledDeck(config)
+   assert.equal(draws.length,0)
+   assert.deepEqual([...deck].sort(),['guard','hunter','seer','villager','wolf'])
+   permutations.add(deck.join('/'))
+ }
+ assert.equal(permutations.size,120)
+})
+test('rematch clears game and private state, keeps connected seats and rejects stale commands',()=>{
+ const r=create(['wolf','witch','guard','seer','villager','knight'])
+ const old=r.players.slice()
+ play(r,1,5);play(r,3,4);play(r,4,1);play(r,2,-1)
+ advance(r)
+ assert.ok(act(r,old[5],{seq:r.seq,type:'skill',value:1}))
+ advance(r)
+ assert.equal(r.phase,'over')
+ const seq=r.seq
+ assert.equal(act(r,old[2],{seq,type:'again'}),false)
+ old[4].online=false
+ assert.ok(act(r,old[0],{seq,type:'again'}))
+ assert.equal(r.match,2)
+ assert.equal(r.seq,seq+1)
+ assert.equal(r.end,0)
+ assert.equal(r.phase,'lobby')
+ assert.deepEqual(r.log,[])
+ assert.equal(r.moves,undefined)
+ assert.equal(r.event,undefined)
+ assert.equal(r.kill,undefined)
+ assert.deepEqual(r.players.map(p=>p.id),[1,2,3,4,6])
+ for(const seat of r.players){
+   const prev=old[seat.id-1]
+   assert.deepEqual(seat,{id:prev.id,key:prev.key,name:prev.name,alive:true,online:true,checks:[]})
+   assert.throws(()=>view(r,prev))
+   assert.equal(act(r,prev,{type:'name',name:'stale'}),false)
+ }
+ assert.equal(join(r,'replacement','新玩家').id,5)
+ assert.ok(act(r,r.players[0],{seq:r.seq,type:'start'}))
+ for(const p of r.players){
+   assert.equal(act(r,p,{type:'move',value:0,seq}),false)
+   assert.ok(act(r,p,{type:'move',value:0,seq:r.seq}))
+ }
+ assert.equal(r.phase,'night')
+})
 test('renaming only changes the authenticated seat and preserves moves, timer and identity',()=>{
  const r=create(small)
  play(r,5,1)

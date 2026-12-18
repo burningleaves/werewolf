@@ -85,6 +85,7 @@ function rules() {
   modal('玩法说明',`<h3>每人一部手机</h3><p>由一人创建房间，其他人扫码或输入房间号。入房前可填写昵称，等人和对局时都可以点「修改昵称」，其他玩家会同步看到。人齐后房主开始游戏，系统随机发牌。请在线下或自己的语音通话里交流。</p>
     <p>房主也参与游戏。房主手机负责计时与同步，请保持网页在前台。断线后用原标签页刷新重连。</p>
     <h3>身份配置</h3><p>点击人数预设可直接套用推荐配置。每种身份都能单独增减，同一身份可以有多人。狼人和好人阵营各需至少一人。平民和各神职可设为零。</p><p>每位预言家独立查验，守卫各自遵守不能连续守同一人的限制。每位女巫各有一瓶解药和一瓶毒药，同时用药时各自消耗。多人重复毒杀只算一次出局。</p>
+    <h3>发牌与重开</h3><p>每局开始时按当前配置重新洗牌，所有座位抽到同一种身份的机会相同。每局独立随机，可能连续抽到相同身份。刷新重连会恢复本局身份，不会重新发牌。</p>
     <h3>昼夜流程</h3><p>狼队、预言家、守卫、禁言长老和猎魔人同时行动，然后狼美人魅惑、女巫用药。狼队按最高票袭击一人，并列时随机选择。狼王可成为狼刀目标。天亮后从随机座位开始依次发言。</p>
     <p>发言期间，符合条件的玩家可直接在自己的手机上发动决斗或自爆。先提交的有效技能先结算。枪击可以连锁，开枪不公开猎人或狼王身份，所有出局技能结算后再判胜负。</p>
     <h3>投票与 PK</h3><p>存活玩家每轮一票，不能投自己。全部提交或倒计时结束后公开票型。超时视为弃票或不行动。最高票并列时由平票者发言，其余人复投。再次平票、全员同票或全员弃票则无人出局。</p>
@@ -172,7 +173,7 @@ function roster(s,select=false) {
 function lobby(s){
   const c=s.config, host=s.me===1, ready=s.players.length===c.total&&s.players.every(p=>p.online)
   return `<div class="roomCode"><small>房间号</small><strong>${s.code}</strong>${btn('invite',icon('QrCode')+'邀请好友','soft')}</div>
-    <div class="line setup"><span>${c.total} 人 · ${c.win==='edge'?'屠边':'屠城'} · 发言 ${c.speech} 秒</span>${host?btn('editRoles',icon('Pencil',14)+'调整身份','link'):''}</div>
+    <div class="line setup"><span>${s.match>1?'第 '+s.match+' 局 · ':''}${c.total} 人 · ${c.win==='edge'?'屠边':'屠城'} · 发言 ${c.speech} 秒</span>${host?btn('editRoles',icon('Pencil',14)+'调整身份','link'):''}</div>
     <p class="lineup">${lineup(c)}</p>
     <div class="line"><h3>${icon('Users')}玩家 ${s.players.length}/${c.total}</h3>${btn('rename',icon('Pencil',15)+'修改昵称','link')}</div>
     ${roster(s)}<p class="center">${host?'请保持房主页面在前台，点击其他座位可移出玩家。':'请保持页面开启，等待房主开始游戏。'}</p>
@@ -250,7 +251,8 @@ function play(s) {
   const controls=(['night','charm','witch','shot','vote'].includes(phase)&&options.length)?
     `<div class="options">${btn('pick:0',phase==='vote'?'弃票':'不行动',selected===0?'on':'')}${options.includes(-1)?btn('pick:-1','解药救 '+s.kill+' 号',selected===-1?'on':''):''}</div>
      ${primary('move:'+selected,selected===null?'确认选择':selected===0?phase==='vote'?'确认弃票':'确认不行动':selected===-1?'确认使用解药':'确认'+action+' '+selected+' 号','Check',selected===null)}`:''
-  return `<div class="line"><h3>${icon(night?'Moon':'Sun')}第 ${s.day} ${night?'夜':'天'} · ${s.tied?.length&&phase==='vote'?'PK 投票':phaseNames[phase]}</h3>${s.end?'<span class="clock">'+icon('Timer',17)+'<b id="timer"></b></span>':''}</div>
+  const period=phase==='deal'?'第 '+(s.match??1)+' 局':'第 '+s.day+(night?' 夜':' 天')
+  return `<div class="line"><h3>${icon(night?'Moon':'Sun')}${period} · ${s.tied?.length&&phase==='vote'?'PK 投票':phaseNames[phase]}</h3>${s.end?'<span class="clock">'+icon('Timer',17)+'<b id="timer"></b></span>':''}</div>
     <div class="phase">${body}</div>
     <div class="line myName"><span>${s.me} 号 · ${esc(own.name)}</span>${btn('rename',icon('Pencil',15)+'修改昵称','link')}</div>
     ${roster(s,choose)}${controls}

@@ -45,22 +45,26 @@ export function connect({update,status,notice,exit}) {
     broadcast()
   }
   function incoming(c) {
-    let p
+    // Connections outlive a match. Only the seat key survives a fresh deal.
+    let key
+    const currentPlayer=()=>host?.players.find(p=>p.key===key)
     const reject=error=>{if(c.open)c.send({error});setTimeout(()=>c.close(),250)}
-    const timeout=setTimeout(()=>{if(!p)c.close()},10000)
+    const timeout=setTimeout(()=>{if(!key)c.close()},10000)
     c.on('data',m=>{
       if(!host || !m) return
-      if(!p) {
+      if(!key) {
         if(typeof m.key!=='string'|| !/^[0-9a-f]{32}$/.test(m.key) || m.key===session.key) return reject('无效的入座请求')
-        try {p=join(host,m.key,m.name)} catch(e){return reject(e.message)}
-        const prev=clients.get(p.key)
-        clients.set(p.key,c);prev?.close()
+        try {key=join(host,m.key,m.name).key} catch(e){return reject(e.message)}
+        const prev=clients.get(key)
+        clients.set(key,c);prev?.close()
         clearTimeout(timeout)
         broadcast()
         return
       }
-      if(clients.get(p.key)!==c) return
+      if(clients.get(key)!==c) return
       if(m.ping) {c.send({pong:Date.now()});return}
+      const p=currentPlayer()
+      if(!p)return reject('座位已释放，请重新加入房间')
       if(m.leave) {
         if(host.phase==='lobby') remove(p.id)
         else c.close()
@@ -71,8 +75,10 @@ export function connect({update,status,notice,exit}) {
       else c.send({state:view(host,p),warning:'操作无效或该阶段已结束'})
     })
     const offline=()=>{
-      if(!host || !p || clients.get(p.key)!==c) return
-      clients.delete(p.key);p.online=false;broadcast()
+      if(!host || !key || clients.get(key)!==c) return
+      clients.delete(key)
+      const p=currentPlayer()
+      if(p){p.online=false;broadcast()}
     }
     c.on('close',offline);c.on('error',offline)
   }
