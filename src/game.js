@@ -382,6 +382,14 @@ export function act(r,p,a) {
     if(p.id===1 && a.type==='start') return start(r)
     return false
   }
+  if(a.type==='endMatch') {
+    if(p.id!==1 || r.phase==='over')return false
+    r.endedEarly=true
+    r.winner=''
+    record(r,'房主提前结束本局，未判胜负')
+    enter(r,'over')
+    return true
+  }
   if(r.phase==='over' && a.type==='again' && p.id===1) {
     rematch(r)
     return true
@@ -402,7 +410,7 @@ export function view(r,p) {
   if(!r.players.includes(p))throw Error('无效的玩家记录')
   const {code,config,phase,seq,day,end,winner,result,tied}=r
   const over=phase==='over', mine=r.moves?.[p.id]
-  const v={code,config,phase,seq,match:r.match??1,day,end,winner,result,tied,now:Date.now(),me:p.id,role:p.role,
+  const v={code,config,phase,seq,match:r.match??1,day,end,winner,endedEarly:!!r.endedEarly,result,tied,now:Date.now(),me:p.id,role:p.role,
     checks:p.checks,move:mine,options:options(r,p),
     players:r.players.map(({id,name,alive,online,role,revealed})=>({id,name,alive,online,role:over||revealed?role:undefined})),
     log:r.log.filter(e=>over||!e.privateLog)}

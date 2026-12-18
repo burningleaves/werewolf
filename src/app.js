@@ -1,9 +1,9 @@
-import { Users, ScrollText, Swords, Crown, LogIn, X, Plus, Minus, Volume2, VolumeX, BookOpen, SlidersHorizontal, ChevronRight, Pencil, Moon, Sun, Eye, History, LogOut, Check, Copy, QrCode, Timer, RotateCcw, Vote, Shield, Mic, CirclePlus, Dices, ArrowRight, ChevronDown } from 'lucide'
+import { Users, ScrollText, Swords, Crown, LogIn, X, Plus, Minus, Volume2, VolumeX, BookOpen, SlidersHorizontal, ChevronRight, Pencil, Moon, Sun, Eye, History, LogOut, Check, Copy, QrCode, Timer, RotateCcw, Vote, Shield, Mic, CirclePlus, Dices, ArrowRight, ChevronDown, CircleStop } from 'lucide'
 import QRCode from 'qrcode'
 import { names, roles, special, gods, wolfCount, preset, valid, adjust, count, allocated, cleanName } from './game.js'
 import { connect } from './network.js'
 
-const icons={Users,ScrollText,Swords,Crown,LogIn,X,Plus,Minus,Volume2,VolumeX,BookOpen,SlidersHorizontal,ChevronRight,Pencil,Moon,Sun,Eye,History,LogOut,Check,Copy,QrCode,Timer,RotateCcw,Vote,Shield,Mic,CirclePlus,Dices,ArrowRight,ChevronDown}
+const icons={Users,ScrollText,Swords,Crown,LogIn,X,Plus,Minus,Volume2,VolumeX,BookOpen,SlidersHorizontal,ChevronRight,Pencil,Moon,Sun,Eye,History,LogOut,Check,Copy,QrCode,Timer,RotateCcw,Vote,Shield,Mic,CirclePlus,Dices,ArrowRight,ChevronDown,CircleStop}
 function icon(name,size=20) {
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">${icons[name].map(([tag,attr])=>'<'+tag+' '+Object.entries(attr).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')}</svg>`
 }
@@ -63,7 +63,8 @@ function update(s) {
   const next=state?.seq!==s.seq
   if(next || s.move!==undefined)selected=null
   if(next) {
-    if(!$('editName'))sheet.close()
+    const confirmingEnd=sheet.open && $('endPrompt') && s.match===state?.match && s.phase!=='lobby'
+    if(s.phase==='over'||(!confirmingEnd&&!$('editName')))sheet.close()
     if(s.phase!=='lobby')chime()
   }
   const own=s.players.find(p=>p.id===s.me)
@@ -86,6 +87,7 @@ function rules() {
     <p>房主也参与游戏。房主手机负责计时与同步，请保持网页在前台。断线后用原标签页刷新重连。</p>
     <h3>身份配置</h3><p>点击人数预设可直接套用推荐配置。每种身份都能单独增减，同一身份可以有多人。狼人和好人阵营各需至少一人。平民和各神职可设为零。</p><p>每位预言家独立查验，守卫各自遵守不能连续守同一人的限制。每位女巫各有一瓶解药和一瓶毒药，同时用药时各自消耗。多人重复毒杀只算一次出局。</p>
     <h3>发牌与重开</h3><p>每局开始时按当前配置重新洗牌，所有座位抽到同一种身份的机会相同。每局独立随机，可能连续抽到相同身份。刷新重连会恢复本局身份，不会重新发牌。</p>
+    <h3>提前结束</h3><p>房主可在对局底部点「提前结束本局」。确认后立即停止计时，公开身份和已有记录，不判胜负。所有人留在房间里，可以再来一局。</p>
     <h3>昼夜流程</h3><p>狼队、预言家、守卫、禁言长老和猎魔人同时行动，然后狼美人魅惑、女巫用药。狼队按最高票袭击一人，并列时随机选择。狼王可成为狼刀目标。天亮后从随机座位开始依次发言。</p>
     <p>发言期间，符合条件的玩家可直接在自己的手机上发动决斗或自爆。先提交的有效技能先结算。枪击可以连锁，开枪不公开猎人或狼王身份，所有出局技能结算后再判胜负。</p>
     <h3>投票与 PK</h3><p>存活玩家每轮一票，不能投自己。全部提交或倒计时结束后公开票型。超时视为弃票或不行动。最高票并列时由平票者发言，其余人复投。再次平票、全员同票或全员弃票则无人出局。</p>
@@ -221,7 +223,9 @@ function play(s) {
   else if(phase==='event')body='<h2>'+s.event+'</h2>'
   else if(phase==='result')body='<h2>'+s.result.text+'</h2><p class="gold">'+voteSummary(s.result.votes)+'</p><p>'+s.result.votes.map(([a,b])=>a+'号 → '+(b?b+'号':'弃票')).join('　')+'</p>'
   else if(phase==='shotResult')body='<h2>'+s.shotText+'</h2>'
-  else if(phase==='over')body='<h2>'+s.winner+'阵营获胜</h2><p>全部身份已揭晓，可查看完整复盘。</p>'
+  else if(phase==='over')body=s.endedEarly
+    ?'<h2>本局已提前结束</h2><p>未判胜负。全部身份和已有记录已公开。</p>'
+    :'<h2>'+s.winner+'阵营获胜</h2><p>全部身份已揭晓，可查看完整复盘。</p>'
   else {
     if(phase==='vote'){
       action='投票'
@@ -257,6 +261,7 @@ function play(s) {
     <div class="line myName"><span>${s.me} 号 · ${esc(own.name)}</span>${btn('rename',icon('Pencil',15)+'修改昵称','link')}</div>
     ${roster(s,choose)}${controls}
     <div class="line footer">${btn('identity',icon('Eye',17)+s.me+' 号 · 我的身份','link')}${btn('log',icon('History',17)+(phase==='over'?'完整复盘':'对局记录'),'link')}</div>
+    ${s.me===1&&phase!=='over'?btn('endPrompt',icon('CircleStop',17)+'提前结束本局','endMatch'):''}
     ${phase==='over'&&s.me===1?primary('again','再来一局','RotateCcw'):phase==='over'?'<p class="center">等待房主开启下一局</p>':''}`
 }
 function tick(){if($('timer')&&state)$('timer').textContent=Math.max(0,Math.ceil((state.end-Date.now()-offset)/1000))+' 秒'}
@@ -332,8 +337,18 @@ document.addEventListener('click',async e=>{
       try{await navigator.clipboard.writeText(url);sheet.close();notice('邀请链接已复制')}
       catch{modal('长按复制邀请链接','<input readonly value="'+esc(url)+'">')}return
     }
+    case 'endPrompt':
+      return modal('提前结束本局？','<p id="endPrompt">本局不判胜负，所有人都能查看身份和已有记录。保留房间，可以再来一局。</p>'+
+        '<div class="endActions">'+btn('close','继续游戏','soft')+btn('endMatch','确认结束','soft')+'</div>')
+    case 'endMatch':sheet.close();return submit('endMatch')
     case 'exit':
       if(!state)return net.leave()
+      if(state.me===1 && !['lobby','over'].includes(state.phase)) {
+        return modal('房间管理','<p>提前结束本局可保留房间。解散房间会让所有玩家退出。</p>'+
+          primary('endPrompt','提前结束本局','CircleStop')+btn('disband','解散房间','endMatch'))
+      }
+      // Lobby and results already have no active match.
+    case 'disband':
       return modal(state.me===1?'解散房间？':'离开房间？','<p>'+(state.me===1?'所有玩家都会离开，当前对局将结束。':state.phase==='lobby'||state.phase==='over'?'确定要离开当前房间吗？':'对局中离开后无法重新入座，之后的操作将自动跳过。')+'</p>'+primary('leave','确认离开','LogOut'))
     case 'leave':return net.leave()
     case 'kick':return modal('移出 '+k+' 号玩家？',primary('remove:'+k,'确认移出','LogOut'))

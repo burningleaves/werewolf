@@ -230,6 +230,10 @@ canvas{max-width:100%;border-radius:12px}
 .slayerRow{--accent:#7b3726}
 .skill{margin:14px auto 0;color:var(--gold);border-color:#cfa55e99;padding:10px 24px}
 .cancel{width:100%;margin-top:10px}
+.endMatch{width:100%;min-height:42px;color:#efaea4;border:1px solid #efaea440;background:#ed7b6809;border-radius:10px;margin-top:14px;font-size:14px}
+.endActions{display:flex;gap:12px;margin-top:22px}
+.endActions button{flex:1;min-height:46px}
+.endActions [data-do=endMatch]{color:#ffb7a8;border-color:#ef958570;background:#ca4a361c}
 @media(max-width:370px){.categories button{font-size:12px}.describe b{font-size:14px}}
 .packTotal{align-self:center;text-align:center;color:var(--soft);font-size:14px}
 .packTotal button{margin:0 auto;min-height:30px}

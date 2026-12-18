@@ -14,6 +14,47 @@ const move=(r,id,value)=>act(r,r.players[id-1],{type:'move',seq:r.seq,value})
 const play=(r,id,value)=>assert.equal(move(r,id,value),true)
 const state=(r,id)=>view(r,r.players[id-1])
 const small=['wolf','villager','villager','villager','seer']
+test('only the host can end a running match, even after elimination',()=>{
+ const r=create(small)
+ const end=(p,seq=r.seq)=>act(r,p,{type:'endMatch',seq})
+ const before=structuredClone(r)
+ assert.equal(end(r.players[1]),false)
+ assert.equal(end(r.players[0],r.seq-1),false)
+ assert.deepEqual(r,before)
+ r.players[0].alive=false
+ assert.ok(end(r.players[0]))
+ assert.equal(r.phase,'over')
+ assert.equal(r.winner,'')
+ assert.equal(r.end,0)
+ assert.equal(end(r.players[0]),false)
+ for(const p of r.players){
+   const v=view(r,p)
+   assert.ok(v.endedEarly)
+   assert.deepEqual(v.players.map(t=>t.role),small)
+   assert.deepEqual(v.options,[])
+   assert.match(v.log.at(-1).text,/提前结束/)
+ }
+ assert.ok(act(r,r.players[0],{type:'again',seq:r.seq}))
+ assert.equal(end(r.players[0]),false)
+ assert.equal(state(r,1).endedEarly,false)
+ assert.equal(r.match,2)
+ assert.ok(act(r,r.players[0],{type:'start',seq:r.seq}))
+ assert.ok(end(r.players[0]))
+})
+test('early end drops partial ballots and ignores late actions without settling them',()=>{
+ const r=create(small)
+ daytime(r);toVote(r)
+ play(r,2,1)
+ const seq=r.seq
+ assert.ok(act(r,r.players[0],{type:'endMatch',seq}))
+ assert.equal(r.result,null)
+ assert.deepEqual(r.moves,{})
+ assert.ok(r.players.every(p=>p.alive))
+ assert.equal(act(r,r.players[2],{type:'move',value:1,seq}),false)
+ const final=structuredClone(r)
+ advance(r)
+ assert.deepEqual(r,final)
+})
 test('all 120 shuffle paths for five unique roles yield distinct permutations',t=>{
  const config={total:5,wolves:1,villagers:1,gods:['seer','guard','hunter']}
  const permutations=new Set()
