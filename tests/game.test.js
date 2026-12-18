@@ -14,6 +14,21 @@ const move=(r,id,value)=>act(r,r.players[id-1],{type:'move',seq:r.seq,value})
 const play=(r,id,value)=>assert.equal(move(r,id,value),true)
 const state=(r,id)=>view(r,r.players[id-1])
 const small=['wolf','villager','villager','villager','seer']
+test('renaming only changes the authenticated seat and preserves moves, timer and identity',()=>{
+ const r=create(small)
+ play(r,5,1)
+ const rename=name=>act(r,r.players[4],{type:'name',seq:r.seq-1,id:2,name})
+ const before=structuredClone(r)
+ assert.equal(rename('  '),false)
+ assert.equal(rename('\u0000'),false)
+ assert.equal(rename('   月下旅人  '),true)
+ before.players[4].name='月下旅人'
+ assert.deepEqual(r,before)
+ assert.equal(state(r,2).players[4].name,'月下旅人')
+ assert.equal(state(r,2).players[4].role,undefined)
+ assert.equal(rename('12345678901234'),true)
+ assert.equal(r.players[4].name,'1234567890')
+})
 function toVote(r){while(r.phase==='talk')advance(r);assert.equal(r.phase,'vote')}
 test('all presets and invalid counts',()=>{
  for(let total=4;total<=19;total++)assert.equal(valid({...preset(total),win:'edge',time:20,speech:30}),total>=5&&total<=18)

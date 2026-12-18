@@ -1,6 +1,6 @@
 import { Users, ScrollText, Swords, Crown, LogIn, X, Plus, Minus, Volume2, VolumeX, BookOpen, SlidersHorizontal, ChevronRight, Pencil, Moon, Sun, Eye, History, LogOut, Check, Copy, QrCode, Timer, RotateCcw, Vote, Shield, Mic, CirclePlus, Dices, ArrowRight, ChevronDown } from 'lucide'
 import QRCode from 'qrcode'
-import { names, roles, special, gods, wolfCount, preset, valid, adjust, count, allocated } from './game.js'
+import { names, roles, special, gods, wolfCount, preset, valid, adjust, count, allocated, cleanName } from './game.js'
 import { connect } from './network.js'
 
 const icons={Users,ScrollText,Swords,Crown,LogIn,X,Plus,Minus,Volume2,VolumeX,BookOpen,SlidersHorizontal,ChevronRight,Pencil,Moon,Sun,Eye,History,LogOut,Check,Copy,QrCode,Timer,RotateCcw,Vote,Shield,Mic,CirclePlus,Dices,ArrowRight,ChevronDown}
@@ -63,8 +63,13 @@ function update(s) {
   const next=state?.seq!==s.seq
   if(next || s.move!==undefined)selected=null
   if(next) {
-    sheet.close()
+    if(!$('editName'))sheet.close()
     if(s.phase!=='lobby')chime()
+  }
+  const own=s.players.find(p=>p.id===s.me)
+  if(state && state.players.find(p=>p.id===state.me)?.name!==own.name) {
+    saveName(own.name)
+    notice('昵称已更新')
   }
   state=s;offset=s.now-Date.now()
   keepAwake()
@@ -77,7 +82,7 @@ function modal(title,content) {
   sheet.scrollTop=0
 }
 function rules() {
-  modal('玩法说明',`<h3>每人一部手机</h3><p>由一人创建房间，其他人扫码或输入房间号。进房后可改昵称。人齐后房主开始游戏，系统随机发牌。请在线下或自己的语音通话里交流。</p>
+  modal('玩法说明',`<h3>每人一部手机</h3><p>由一人创建房间，其他人扫码或输入房间号。入房前可填写昵称，等人和对局时都可以点「修改昵称」，其他玩家会同步看到。人齐后房主开始游戏，系统随机发牌。请在线下或自己的语音通话里交流。</p>
     <p>房主也参与游戏。房主手机负责计时与同步，请保持网页在前台。断线后用原标签页刷新重连。</p>
     <h3>身份配置</h3><p>点击人数预设可直接套用推荐配置。每种身份都能单独增减，同一身份可以有多人。狼人和好人阵营各需至少一人。平民和各神职可设为零。</p><p>每位预言家独立查验，守卫各自遵守不能连续守同一人的限制。每位女巫各有一瓶解药和一瓶毒药，同时用药时各自消耗。多人重复毒杀只算一次出局。</p>
     <h3>昼夜流程</h3><p>狼队、预言家、守卫、禁言长老和猎魔人同时行动，然后狼美人魅惑、女巫用药。狼队按最高票袭击一人，并列时随机选择。狼王可成为狼刀目标。天亮后从随机座位开始依次发言。</p>
@@ -112,7 +117,8 @@ function roleGrid(c,editing=false) {
     (error?'<div class="line imbalance" role="status">'+error+remedy+'</div>':wolves*2>=c.total?'<p class="imbalance">狼人已占半数或更多，建议减少狼人以平衡对局。</p>':'')
 }
 function config() {
-  return '<div class="line"><h3>'+icon('Users')+'玩家人数</h3>'+stepper(cfg,'total')+'</div>'+
+  return '<label class="hostName">'+icon('Pencil',17)+'我的昵称'+nameInput()+'</label>'+
+    '<div class="line"><h3>'+icon('Users')+'玩家人数</h3>'+stepper(cfg,'total')+'</div>'+
     '<div class="options presets">'+[6,8,9,10,12].map(n=>btn('preset:'+n,n+' 人',cfg.total===n?'on':'',false,n+' 人推荐配置')).join('')+'</div>'+
     '<div class="divider"></div>'+roleGrid(cfg)+
     btn('settings',icon('SlidersHorizontal')+'对局设置<span>发言 '+cfg.speech+' 秒 · '+(cfg.win==='edge'?'屠边':'屠城')+'</span>'+icon('ChevronRight',16),'settings')+
@@ -145,7 +151,7 @@ function settings() {
     choice('win','狼人获胜条件',[['edge','屠边'],['all','屠城']])+
     '<p>'+(cfg.win==='edge'?'淘汰全部平民或全部神职，未配置的类别不计。':'淘汰全部好人。')+'魅惑和用药各另计 20 秒。</p>'+primary('close','完成','Check'))
 }
-const nameInput=()=>`<input id="nickname" placeholder="选填，默认使用座位号" autocomplete="off" maxlength="10" value="${esc(nickname)}">`
+const nameInput=(name=nickname,editing=false)=>`<input id="${editing?'editName':'nickname'}" aria-label="我的昵称" placeholder="${editing?'输入昵称，最多 10 个字':'选填，默认使用座位号'}" autocomplete="nickname" enterkeyhint="done" maxlength="10" value="${esc(name)}">`
 function home(){
   return `<div class="tabs">${btn('createTab',icon('CirclePlus')+'创建房间',tab==='create'?'active':'')}${btn('joinTab',icon('LogIn')+'加入房间',tab==='join'?'active':'')}</div>
     ${tab==='create'?config():`<form id="join"><label>房间号<input id="code" type="text" inputmode="numeric" maxlength="6" value="${esc(codeInput)}" placeholder="输入 6 位房间号" autocomplete="off"></label>
@@ -156,11 +162,11 @@ function roster(s,select=false) {
   return `<div class="roster">${Array.from({length:n},(_,i)=>{
     const id=i+1,p=s.players.find(p=>p.id===id)
     if(!p)return '<span class="seat empty">'+icon('Users',17)+id+'号待加入</span>'
-    const edit=s.phase==='lobby' && (s.me===id||s.me===1)
+    const edit=s.me===id || (s.phase==='lobby' && s.me===1)
     const target=select && s.options.includes(id)
     const tag=s.phase==='over'?names[p.role]:!p.alive?'出局':!p.online?'离线':p.role==='fool'?'白痴':s.muted?.includes(id)?'禁言':id===s.me?'我':s.pack?.includes(id)?'同伴':id===1?'房主':''
     const label='<span>'+id+'号 <em>'+tag+'</em></span><b>'+esc(p.name)+'</b>'
-    return btn(target?'pick:'+id:id===s.me?'rename':'kick:'+id,label,'seat '+(!p.alive?'dead ':'')+(selected===id||s.order?.[0]===id?'on ':'')+(s.me===id?'self':''),!target&&!edit)
+    return btn(target?'pick:'+id:id===s.me?'mySeat':'kick:'+id,label,'seat '+(!p.alive?'dead ':'')+(selected===id||s.order?.[0]===id?'on ':'')+(s.me===id?'self':''),!target&&!edit)
   }).join('')}</div>`
 }
 function lobby(s){
@@ -245,7 +251,9 @@ function play(s) {
     `<div class="options">${btn('pick:0',phase==='vote'?'弃票':'不行动',selected===0?'on':'')}${options.includes(-1)?btn('pick:-1','解药救 '+s.kill+' 号',selected===-1?'on':''):''}</div>
      ${primary('move:'+selected,selected===null?'确认选择':selected===0?phase==='vote'?'确认弃票':'确认不行动':selected===-1?'确认使用解药':'确认'+action+' '+selected+' 号','Check',selected===null)}`:''
   return `<div class="line"><h3>${icon(night?'Moon':'Sun')}第 ${s.day} ${night?'夜':'天'} · ${s.tied?.length&&phase==='vote'?'PK 投票':phaseNames[phase]}</h3>${s.end?'<span class="clock">'+icon('Timer',17)+'<b id="timer"></b></span>':''}</div>
-    <div class="phase">${body}</div>${roster(s,choose)}${controls}
+    <div class="phase">${body}</div>
+    <div class="line myName"><span>${s.me} 号 · ${esc(own.name)}</span>${btn('rename',icon('Pencil',15)+'修改昵称','link')}</div>
+    ${roster(s,choose)}${controls}
     <div class="line footer">${btn('identity',icon('Eye',17)+s.me+' 号 · 我的身份','link')}${btn('log',icon('History',17)+(phase==='over'?'完整复盘':'对局记录'),'link')}</div>
     ${phase==='over'&&s.me===1?primary('again','再来一局','RotateCcw'):phase==='over'?'<p class="center">等待房主开启下一局</p>':''}`
 }
@@ -258,10 +266,13 @@ function render(){
     (state?state.phase==='lobby'?lobby(state):play(state):busy?'':home())
   tick()
 }
-function saveName(){
-  nickname=$('nickname').value.trim()
+function saveName(value){
+  nickname=cleanName(value)
   try{localStorage.setItem('wolfName',nickname)}catch{}
 }
+document.addEventListener('input',e=>{
+  if(e.target.id==='nickname')nickname=e.target.value
+})
 function submit(type,values={}) {net.send({type,seq:state.seq,...values})}
 document.addEventListener('submit',e=>{e.preventDefault();$(e.target.id).querySelector('.primary')?.click()})
 document.addEventListener('click',async e=>{
@@ -278,7 +289,7 @@ document.addEventListener('click',async e=>{
       try{localStorage.setItem('wolfSound',sound?'1':'0')}catch{}
       return notice(sound?'提示音已开启':'提示音已关闭')
     case 'createTab':case 'joinTab':
-      if($('code')){codeInput=$('code').value;saveName()}
+      if($('code'))codeInput=$('code').value
       tab=a==='createTab'?'create':'join';break
     case 'baseRoles':return changeRoles('category',0)
     case 'category':case 'preset':case 'resetRoles':case 'step':case 'fill':case 'resize':return changeRoles(a,k,v)
@@ -293,16 +304,26 @@ document.addEventListener('click',async e=>{
       cfg=draft;sheet.close();return submit('configure',{config:draft})
     case 'settings':return settings()
     case 'set':cfg[k]=k==='win'?v:+v;render();return settings()
-    case 'create':if(valid(cfg))net.create(cfg,nickname);return
+    case 'create':
+      saveName($('nickname').value)
+      if(valid(cfg))net.create(cfg,nickname);return
     case 'join':
-      codeInput=$('code').value.trim();saveName()
+      codeInput=$('code').value.trim();saveName($('nickname').value)
       if(!/^\d{6}$/.test(codeInput))return notice('请输入 6 位数字房间号')
       return net.join(codeInput,nickname)
-    case 'rename':
-      modal('修改昵称','<form id="rename">'+nameInput()+primary('saveName','保存','Check')+'</form>')
-      $('nickname').focus();return
-    case 'saveName':saveName();if(!nickname)return notice('请填写昵称')
-      sheet.close();return submit('name',{name:nickname})
+    case 'mySeat':case 'rename':{
+      const me=state.players.find(p=>p.id===state.me)
+      modal('修改昵称 · '+me.id+' 号','<form id="rename">'+nameInput(me.name,true)+
+        '<p>最多 10 个字，保存后所有玩家都能看到。'+(state.end?'对局计时继续。':'')+'</p>'+primary('saveName','保存','Check')+'</form>')
+      $('editName').focus();$('editName').select();return
+    }
+    case 'saveName':{
+      const name=cleanName($('editName').value)
+      if(!name)return notice('请填写昵称')
+      sheet.close()
+      if(name===state.players.find(p=>p.id===state.me).name)return
+      return submit('name',{name})
+    }
     case 'invite':return invite()
     case 'copy':{
       const url=location.href.split('#')[0]+'#'+state.code

@@ -43,9 +43,9 @@ export function room(code,config,key,name) {
   if (!valid(config)) throw Error('请检查人数和阵营配置')
   return {code,config,phase:'lobby',seq:0,players:[player(1,key,name)],log:[],day:0,end:0}
 }
-function clean(name) { return typeof name==='string'? Array.from(name.replace(/[\p{C}]/gu,'').trim()).slice(0,10).join(''):'' }
+export function cleanName(name) { return typeof name==='string'? Array.from(name.replace(/[\p{C}]/gu,'').trim()).slice(0,10).join('').trim():'' }
 function player(id,key,name) {
-  return {id,key,name:clean(name)||id+'号玩家',alive:true,online:true,checks:[]}
+  return {id,key,name:cleanName(name)||id+'号玩家',alive:true,online:true,checks:[]}
 }
 export function join(r,key,name) {
   const old=r.players.find(p=>p.key===key)
@@ -337,9 +337,16 @@ function options(r,p) {
   }
 }
 export function act(r,p,a) {
-  if(!p || !a || a.seq!==r.seq || !r.players.includes(p)) return false
+  if(!p || !a || !r.players.includes(p)) return false
+  // A nickname belongs to the authenticated seat and is independent of turn timing.
+  if(a.type==='name') {
+    const name=cleanName(a.name)
+    if(!name)return false
+    p.name=name
+    return true
+  }
+  if(a.seq!==r.seq)return false
   if(r.phase==='lobby') {
-    if(a.type==='name' && clean(a.name)) {p.name=clean(a.name);return true}
     if(p.id===1 && a.type==='configure' && valid(a.config) && a.config.total===r.config.total) {
       r.config=a.config
       r.seq++

@@ -91,6 +91,13 @@ dialog p,.info{margin-top:12px}
 label{display:block;color:#d6e0f1;margin:22px 0}
 input{padding:14px;border:1px solid #aacaff52;border-radius:10px;background:#070f208a;width:100%;display:block;margin-top:10px;font-size:16px}
 input::placeholder{color:#93a6bd}
+.hostName{display:flex;align-items:center;gap:9px;margin:0 0 14px;white-space:nowrap;font-weight:600;letter-spacing:1px}
+.hostName svg{color:var(--gold);margin:0 1.5px;flex:none}
+.hostName input{font-weight:400;margin:0 0 0 8px;min-width:0;padding:9px 12px;text-align:right}
+.hostName input::placeholder{font-size:14px}
+.myName{margin:-6px 0 -6px;font-size:14px;color:var(--soft)}
+.myName .link{flex:none}
+.myName span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #code{font-size:22px;letter-spacing:5px}
 #code::placeholder{font-size:16px;letter-spacing:0}
 #toast{position:fixed;bottom:12vh;left:50%;transform:translateX(-50%);padding:12px 20px;background:#283852;border:1px solid #62718b;border-radius:12px;z-index:10;white-space:normal;width:max-content;max-width:90%}
@@ -145,6 +152,9 @@ canvas{max-width:100%;border-radius:12px}
   .panel{width:min(100%,490px);padding:0 18px 19px;border-radius:18px}
   .tabs button{height:59px;font-size:16px}
   .tabs{margin-bottom:16px}
+  .hostName{font-size:15px;margin-bottom:10px}
+  .hostName input{margin-left:1px;padding:7px 10px}
+  .hostName input::placeholder{font-size:13px}
   h3,.settings{font-size:15px}
   .options{gap:7px;margin:11px 0}
   .options button{min-height:38px;font-size:14px}
@@ -169,6 +179,8 @@ canvas{max-width:100%;border-radius:12px}
   .seat{padding:8px}
 }
 @media(max-width:370px){
+  .hostName input{padding:7px}
+  .hostName input::placeholder{font-size:12px}
   body{--hero:165px}
   main{padding-left:8px;padding-right:8px}
   .panel{padding-left:13px;padding-right:13px}
@@ -221,3 +233,12 @@ canvas{max-width:100%;border-radius:12px}
 @media(max-width:370px){.categories button{font-size:12px}.describe b{font-size:14px}}
 .packTotal{align-self:center;text-align:center;color:var(--soft);font-size:14px}
 .packTotal button{margin:0 auto;min-height:30px}
+#toast{pointer-events:none}
+@media (max-width:579px) and (max-height:899px){
+  body{--hero:clamp(158px,47vw,215px)}
+  .tabs button{height:53px}
+  .tabs{margin-bottom:12px}
+  .faction{min-height:70px;row-gap:1px;padding-block:5px}
+  .factions{row-gap:6px}
+  .divider{margin:12px 0 6px}
+}
