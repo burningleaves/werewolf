@@ -18,6 +18,23 @@ async function page(i,link){
 const all=fn=>Promise.all(pages.map(fn))
 const same=t=>all(p=>wait(p,t))
 const snapshot=async (p,name)=>p.screenshot({path:'.tmp/'+name+'.png',fullPage:true})
+async function startVote({early=false,pk=false}={}){
+ const [h,...guests]=pages
+ await same(early?'轮流发言':'等待投票')
+ for(const p of guests){
+   assert.equal(await p.locator('[data-do=startVote]').count(),0)
+   if(!early)await wait(p,'等待房主开始投票')
+ }
+ await all(async p=>{
+   assert.equal(await p.locator('[data-do="pick:0"]').count(),0)
+   if(!early)assert.equal(await p.locator('#timer').count(),0)
+ })
+ if(!early)await snapshot(h,pk?'pk-wait':'vote-wait')
+ await click(h,'startVote')
+ await same(pk?'PK 投票':'放逐投票')
+ await all(p=>p.locator('#timer').waitFor())
+ console.log('host started synchronized vote',{early,pk})
+}
 const rename=async (p,oldName,newName)=>{
  await click(p,'rename')
  assert.equal(await p.inputValue('#editName'),oldName)
@@ -103,7 +120,7 @@ try{
    const speaker=parseInt(await h.locator('.phase h2').innerText())
    await click(byId[speaker],'move:0')
  }
- await same('放逐投票')
+ await startVote()
  await click(wolf,'pick:0');await click(wolf,'move:0')
  await same('已投票 1/5')
  await rename(pages[2],'青松','星河')
@@ -140,12 +157,29 @@ try{
      await click(p,'pick:0');await click(p,'move:0')
    })
    await same('昨夜是平安夜')
-   for(let i=0;i<5;i++){
+   if(match===2)for(let i=0;i<5;i++){
      await h.waitForFunction(n=>document.querySelector('.phase p')?.textContent.split('→').length===n,5-i)
      await click(byId[parseInt(await h.locator('.phase h2').innerText())],'move:0')
    }
-   await same('放逐投票')
+   await startVote({early:match===3})
+   const other=pages.find(p=>p!==white)
+   if(match===2){
+     const second=await id(other)
+     const voters=pages.filter(p=>p!==white&&p!==other)
+     await all(async p=>{
+       const pick=p===white||p===voters[0]?second:p===other||p===voters[1]?target:0
+       await click(p,'pick:'+pick);await click(p,'move:'+pick)
+     })
+     await same('平票，进入 PK')
+     for(let i=0;i<2;i++){
+       await h.waitForFunction(n=>document.querySelector('.phase p')?.textContent.split('→').length===n,2-i)
+       await click(byId[parseInt(await h.locator('.phase h2').innerText())],'move:0')
+     }
+     await startVote({pk:true})
+     for(const p of [white,other])await wait(p,'PK 候选人无需投票')
+   }
    await all(async p=>{
+     if(match===2 && (p===white||p===other))return
      const pick=p===white?0:target
      await click(p,'pick:'+pick);await click(p,'move:'+pick)
    })

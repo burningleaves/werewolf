@@ -172,7 +172,63 @@ test('renaming only changes the authenticated seat and preserves moves, timer an
  assert.equal(rename('12345678901234'),true)
  assert.equal(r.players[4].name,'1234567890')
 })
-function toVote(r){while(r.phase==='talk')advance(r);assert.equal(r.phase,'vote')}
+const startVote=(r,id=1,seq=r.seq)=>act(r,r.players[id-1],{type:'startVote',seq})
+function toVote(r){
+ while(r.phase==='talk')advance(r)
+ assert.equal(r.phase,'waitVote')
+ assert.equal(r.end,0)
+ assert.ok(startVote(r))
+ assert.equal(r.phase,'vote')
+}
+test('speeches end without starting a ballot, even after reload; only host starts its timer',()=>{
+ const r=create(small)
+ assert.equal(startVote(r),false)
+ advance(r)
+ assert.equal(startVote(r),false)
+ advance(r)
+ const stale=r.seq
+ assert.equal(startVote(r,2),false)
+ while(r.phase==='talk')play(r,r.order[0],0)
+ const saved=JSON.parse(JSON.stringify(r))
+ advance(saved)
+ assert.equal(saved.phase,'waitVote')
+ assert.equal(saved.end,0)
+ for(const p of saved.players)assert.deepEqual(state(saved,p.id).options,[])
+ assert.equal(move(saved,2,1),false)
+ assert.equal(startVote(saved,2),false)
+ assert.equal(startVote(saved,1,stale),false)
+ const before=Date.now()
+ assert.ok(startVote(saved))
+ assert.ok(saved.end>=before+saved.config.time*1000)
+ play(saved,2,1)
+ assert.equal(startVote(saved),false)
+ assert.equal(state(saved,1).done,1)
+})
+test('eliminated host can end discussion early but cannot vote',()=>{
+ const r=create(['villager','wolf','villager','villager','seer'])
+ play(r,2,1);play(r,5,0);advance(r)
+ assert.equal(r.players[0].alive,false)
+ assert.equal(r.phase,'talk')
+ const speaker=r.order[0],seq=r.seq
+ assert.ok(startVote(r))
+ assert.equal(act(r,r.players[speaker-1],{type:'move',seq,value:0}),false)
+ assert.equal(move(r,1,2),false)
+ assert.equal(state(r,1).required,4)
+ assert.equal(state(r,2).done,0)
+})
+test('PK waits for the host even if both nominees are muted',()=>{
+ const r=create(['wolf','villager','villager','elder','elder'])
+ play(r,1,0);play(r,4,1);play(r,5,2)
+ advance(r);toVote(r)
+ ;[2,1,1,2,0].forEach((v,i)=>play(r,i+1,v))
+ advance(r)
+ assert.deepEqual(r.tied,[1,2])
+ assert.equal(r.phase,'waitVote')
+ assert.equal(startVote(r,3),false)
+ toVote(r)
+ assert.deepEqual(state(r,1).options,[])
+ assert.deepEqual(state(r,3).options,[0,1,2])
+})
 test('all presets and invalid counts',()=>{
  for(let total=4;total<=19;total++)assert.equal(valid({...preset(total),win:'edge',time:20,speech:30}),total>=5&&total<=18)
  assert.equal(valid({...preset(9),wolves:5,villagers:1,win:'all',time:20,speech:30}),true)
@@ -312,6 +368,7 @@ test('random full games do not deadlock or skip vote resolutions',()=>{
   const c=preset(5+i%14)
   const r=create([...c.gods,...Array(c.wolves).fill('wolf'),...Array(c.villagers).fill('villager')],i%2?'all':'edge')
   for(let n=0;n<1000 && r.phase!=='over';n++){
+   if(r.phase==='waitVote'){toVote(r);continue}
    const seq=r.seq
    for(const p of r.players){
     const choices=state(r,p.id).options
@@ -431,6 +488,7 @@ test('all roles at one table complete randomized sessions without deadlocks',()=
  for(let i=0;i<80;i++){
    const r=create([...roles,roles[i%roles.length],...['villager','villager']],'all')
    for(let n=0;n<900 && r.phase!=='over';n++){
+     if(r.phase==='waitVote'){toVote(r);continue}
      const seq=r.seq
      for(const p of r.players){
        const v=state(r,p.id)

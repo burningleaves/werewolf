@@ -196,13 +196,11 @@ function dawn(r) {
 function speak(r,order,time=r.config.speech) {
   r.order=order.filter(id=>find(r,id).alive&&!r.muted.includes(id))
   if(r.order.length)enter(r,'talk',time)
-  else {
-    enter(r,'vote',r.config.time)
-    if(!actors(r).length)tally(r)
-  }
+  else enter(r,'waitVote')
 }
+const discussing=r=>r.phase==='talk'||r.phase==='waitVote'
 function daySkill(r,p) {
-  if(r.phase!=='talk'||!p.alive)return
+  if(!discussing(r)||!p.alive)return
   if(p.role==='knight'&&!p.dueled&&!r.tied.length)return 'duel'
   if(p.role==='white')return 'drag'
   if(['wolf','king'].includes(p.role))return 'explode'
@@ -220,7 +218,7 @@ function interrupt(r,p,target) {
     r.event=p.id+'号骑士决斗'+t.id+'号，'+(won?'狼人出局，结束白天':'对方是好人，骑士出局')
     if(!won){
       r.after='resume'
-      r.remaining=p.id===r.order[0]?r.config.speech:Math.max(1,(r.end-Date.now())/1000)
+      r.remaining=!r.end||p.id===r.order[0]?r.config.speech:Math.max(1,(r.end-Date.now())/1000)
     }
   }else{
     casualties(r,[p.id],'explode')
@@ -342,10 +340,7 @@ export function advance(r) {
       r.shooter=r.shots.shift()||0
       enter(r,'shotResult',6);break
     }
-    case 'talk':
-      if(r.order.length>1) speak(r,r.order.slice(1))
-      else enter(r,'vote',r.config.time)
-      break
+    case 'talk': speak(r,r.order.slice(1));break
     case 'vote': tally(r);break
   }
 }
@@ -414,6 +409,13 @@ export function act(r,p,a) {
     rematch(r)
     return true
   }
+  if(a.type==='startVote') {
+    if(p.id!==1 || !discussing(r))return false
+    r.order=[]
+    enter(r,'vote',r.config.time)
+    if(!actors(r).length)tally(r)
+    return true
+  }
   if(a.type==='skill')return interrupt(r,p,a.value)
   if(a.type!=='move' || !options(r,p).includes(a.value)) return false
   r.moves[p.id]=a.value
@@ -446,9 +448,9 @@ export function view(r,p) {
   if(p.role==='elder')v.lastMute=p.lastMute
   if(p.role==='witch') Object.assign(v,{save:p.save,poison:p.poison,kill:phase==='witch'&&p.alive&&p.save?r.kill:undefined})
   if(p.role==='guard') v.lastGuard=p.lastGuard
-  if(phase==='talk') {v.order=r.order;v.skill=daySkill(r,p)}
+  if(discussing(r)) {v.order=r.order;v.skill=daySkill(r,p)}
   if(phase==='event')v.event=r.event
-  if(['dawn','talk','vote'].includes(phase))v.muted=r.muted
+  if(discussing(r)||phase==='dawn'||phase==='vote')v.muted=r.muted
   if(phase==='shot') v.shooter=r.shooter
   if(phase==='shotResult') v.shotText=r.shotText
   if(phase==='dawn'){v.dead=r.dead;v.announcements=r.announcements}

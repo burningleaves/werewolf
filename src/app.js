@@ -91,7 +91,8 @@ function rules() {
     <h3>昼夜流程</h3><p>狼队、预言家、守卫、禁言长老和猎魔人同时行动，然后狼美人魅惑、女巫用药。天亮后从随机座位开始依次发言。</p>
     <h3>狼队袭击</h3><p>最高票并列时，所有存活狼人只在并列目标中重新投票。再次平票就继续重选，每次重新计时。超时未投视为弃票，全员弃票则当晚不袭击。狼王可成为狼刀目标。</p>
     <p>发言期间，符合条件的玩家可直接在自己的手机上发动决斗或自爆。先提交的有效技能先结算。枪击可以连锁，开枪不公开猎人或狼王身份，所有出局技能结算后再判胜负。</p>
-    <h3>投票与 PK</h3><p>存活玩家每轮一票，不能投自己。全部提交或倒计时结束后公开票型。超时视为弃票或不行动。最高票并列时由平票者发言，其余人复投。再次平票、全员同票或全员弃票则无人出局。</p>
+    <h3>投票与 PK</h3><p>白天放逐和 PK 复投都由房主点击「开始投票」后才计时。房主可以提前结束发言，也可以等轮流发言结束后继续讨论。房主出局后仍负责开启投票。</p>
+    <p>存活玩家每轮一票，不能投自己。全部提交或倒计时结束后公开票型。超时视为弃票或不行动。最高票并列时由平票者发言，其余人复投。再次平票、全员同票或全员弃票则无人出局。</p>
     <h3>胜利条件</h3><p>淘汰所有狼人，好人获胜。屠边模式下狼人淘汰全部平民或全部神职即可获胜。开局人数为零的类别不参与屠边判定。屠城模式下狼人须淘汰全部好人。双方同时出局判好人胜。</p>
     <h3>角色图鉴</h3>${Object.keys(names).map(g=>roleInfo(g)).join('')}`)
 }
@@ -187,7 +188,7 @@ function invite() {
   modal('邀请好友',`<div class="center"><canvas id="qr"></canvas><h2>${state.code}</h2><p>用手机扫码，或在加入房间时输入房间号。</p></div>${primary('copy','复制邀请链接','Copy')}`)
   QRCode.toCanvas($('qr'),url,{width:216,margin:2})
 }
-const phaseNames={deal:'确认身份',night:'夜间行动',charm:'狼美人魅惑',witch:'女巫用药',dawn:'天亮了',talk:'轮流发言',vote:'放逐投票',result:'投票结果',shot:'开枪选择',shotResult:'开枪结果',event:'白天技能',over:'对局结束'}
+const phaseNames={deal:'确认身份',night:'夜间行动',charm:'狼美人魅惑',witch:'女巫用药',dawn:'天亮了',talk:'轮流发言',waitVote:'等待投票',vote:'放逐投票',result:'投票结果',shot:'开枪选择',shotResult:'开枪结果',event:'白天技能',over:'对局结束'}
 const skillLabels={duel:'发起决斗',drag:'自爆带人',explode:'自爆'}
 function selectSkill(id) {
   if(!state.skill)return
@@ -216,10 +217,18 @@ function play(s) {
   let body='', choose=false, action=''
   const confirmed=move!==undefined
   if(phase==='deal')body=privateInfo(s)+`<p>请勿展示给他人 · 已确认 ${s.done}/${s.required}</p>`+primary('move:0',confirmed?'等待其他玩家':'确认身份','Check',confirmed)
-  else if(phase==='talk'){
-    body=`<h2>${s.order[0]} 号正在${s.tied.length?' PK ':''}发言</h2><p>剩余发言顺序 · ${s.order.join(' → ')} 号</p>`+
-      (options.length?primary('move:0','结束我的发言','Mic'):'')+
-      (s.skill?btn('skill',icon('Swords',18)+skillLabels[s.skill],'soft skill'):'')
+  else if(phase==='talk'||phase==='waitVote'){
+    const host=s.me===1
+    if(phase==='talk'){
+      body=`<h2>${s.order[0]} 号正在${s.tied.length?' PK ':''}发言</h2><p>剩余发言顺序 · ${s.order.join(' → ')} 号</p>`+
+        (options.length?primary('move:0','结束我的发言','Mic'):'')+
+        (host?btn('startVote',icon('Vote',18)+'开始投票','soft skill'):'')
+    }else{
+      body='<h2>'+(host?'讨论结束后请开始投票':'等待房主开始投票')+'</h2>'+
+        (s.tied.length?'<p>PK 候选人 · '+s.tied.join('、')+' 号</p>':'')+
+        (host?primary('startVote','开始投票','Vote'):'')
+    }
+    if(s.skill)body+=btn('skill',icon('Swords',18)+skillLabels[s.skill],'soft skill')
   }else if(phase==='dawn')body='<h2>'+(s.dead.length?s.dead.join('、')+' 号昨夜出局':'昨夜是平安夜')+'</h2>'+(s.announcements||[]).map(t=>'<p class="gold">'+t+'</p>').join('')
   else if(phase==='event')body='<h2>'+s.event+'</h2>'
   else if(phase==='result')body='<h2>'+s.result.text+'</h2><p class="gold">'+voteSummary(s.result.votes)+'</p><p>'+s.result.votes.map(([a,b])=>a+'号 → '+(b?b+'号':'弃票')).join('　')+'</p>'
@@ -355,7 +364,7 @@ document.addEventListener('click',async e=>{
     case 'leave':return net.leave()
     case 'kick':return modal('移出 '+k+' 号玩家？',primary('remove:'+k,'确认移出','LogOut'))
     case 'remove':sheet.close();return submit('kick',{id:+k})
-    case 'start':case 'again':return submit(a)
+    case 'start':case 'again':case 'startVote':return submit(a)
     case 'pick':selected=+k;break
     case 'move':return submit('move',{value:+k})
     case 'identity':return modal('我的身份 · '+state.me+' 号',privateInfo(state)+'<h3>本局配置</h3><p>'+lineup(state.config)+'</p>')
