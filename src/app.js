@@ -1,0 +1,281 @@
+import { Users, ScrollText, Swords, Crown, LogIn, X, Plus, Minus, Volume2, VolumeX, BookOpen, SlidersHorizontal, ChevronRight, Pencil, Moon, Sun, Eye, History, LogOut, Check, Copy, QrCode, Timer, RotateCcw, Vote, Shield, Mic, CirclePlus, Dices, ArrowRight, ChevronDown } from 'lucide'
+import QRCode from 'qrcode'
+import { names, gods, preset, valid } from './game.js'
+import { connect } from './network.js'
+
+const icons={Users,ScrollText,Swords,Crown,LogIn,X,Plus,Minus,Volume2,VolumeX,BookOpen,SlidersHorizontal,ChevronRight,Pencil,Moon,Sun,Eye,History,LogOut,Check,Copy,QrCode,Timer,RotateCcw,Vote,Shield,Mic,CirclePlus,Dices,ArrowRight,ChevronDown}
+function icon(name,size=20) {
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">${icons[name].map(([tag,attr])=>'<'+tag+' '+Object.entries(attr).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')}</svg>`
+}
+const $=id=>document.getElementById(id)
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const btn=(action,label,cls='',disabled=false,title='')=>`<button type="button" class="${cls}" data-do="${action}" ${disabled?'disabled':''} ${title?'aria-label="'+title+'" title="'+title+'"':''}>${label}</button>`
+const primary=(a,t,i,off=false)=>btn(a,`<i></i>${i?icon(i,22):''}${t}<i></i>`,'primary',off)
+const portrait=role=>`<span class="pic ${role}"></span>`
+const descriptions={
+  wolf:'每晚选择一名非狼人袭击。狼队按多数决定目标，平票时随机选择最高票之一。',
+  villager:'夜间无需操作。白天根据发言寻找狼人，投票放逐可疑玩家。',
+  seer:'每晚查验一名未验过的其他玩家，得知对方是狼人还是好人。',
+  witch:'解药、毒药各一瓶，每晚最多用一瓶。只有首夜可以自救，用完解药后不再得知袭击目标。',
+  hunter:'被袭击或放逐出局时，可以开枪带走一人。被毒杀时不能开枪。',
+  guard:'每晚守护一人免遭狼袭，可以自守，不能连续守同一人。守护与解药同时生效也能救人。'
+}
+const inviteCode=location.hash.match(/^#(\d{6})$/)?.[1]||''
+let tab=inviteCode?'join':'create', codeInput=inviteCode, nickname='', sound=true
+let cfg={...preset(9),speech:60,time:30,win:'edge'}, state, busy='', offset=0, selected=null, toastTimer, audio, lock
+try {nickname=localStorage.getItem('wolfName')||'';sound=localStorage.getItem('wolfSound')!=='0'}catch{}
+const sheet=$('sheet')
+const net=connect({update,status:message=>{busy=message;render()},notice,exit(reason){
+  state=null;busy='';selected=null;sheet.close();lock?.release();lock=null
+  history.replaceState(null,'',location.pathname+location.search)
+  render();if(reason)notice(reason)
+}})
+function notice(text) {
+  if(sheet.open){
+    sheet.querySelector('.hint')?.remove()
+    const hint=document.createElement('p');hint.textContent=text;hint.className='hint gold';sheet.querySelector('.line').after(hint);return
+  }
+  $('toast').textContent=text;$('toast').hidden=false
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,3400)
+}
+function chime() {
+  if(!sound || !audio)return
+  const oscillator=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime
+  oscillator.frequency.value=660;oscillator.frequency.setValueAtTime(880,t+.14)
+  gain.gain.setValueAtTime(.08,t);gain.gain.exponentialRampToValueAtTime(.001,t+.55)
+  oscillator.connect(gain);gain.connect(audio.destination);oscillator.start();oscillator.stop(t+.56)
+}
+async function keepAwake(){
+  if(!state||document.hidden||lock||!navigator.wakeLock)return
+  try{lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>lock=null)}catch{}
+}
+document.addEventListener('visibilitychange',keepAwake)
+function update(s) {
+  const next=state?.seq!==s.seq
+  if(next || s.move!==undefined)selected=null
+  if(next) {
+    sheet.close()
+    if(s.phase!=='lobby')chime()
+  }
+  state=s;offset=s.now-Date.now()
+  keepAwake()
+  render()
+  if(next)window.scrollTo(0,0)
+}
+function modal(title,content) {
+  sheet.innerHTML=`<div class="line"><h2>${title}</h2>${btn('close',icon('X'),'square',false,'关闭')}</div>${content}`
+  if(!sheet.open)sheet.showModal()
+  sheet.scrollTop=0
+}
+function rules() {
+  modal('玩法说明',`<h3>每人一部手机</h3><p>由一人创建房间，其他人扫码或输入房间号。进房后可改昵称。人齐后房主开始游戏，系统随机发牌。请在线下或自己的语音通话里交流。</p>
+    <p>房主也参与游戏。房主手机负责计时与同步，请保持网页在前台。断线后用原标签页刷新重连。</p>
+    <h3>昼夜流程</h3><p>确认身份后入夜。狼人、预言家、守卫同时行动，随后女巫用药。天亮公布出局名单，存活玩家从随机座位开始按序发言，发言人可提前结束。</p>
+    <h3>投票与 PK</h3><p>存活玩家每轮一票，不能投自己。全部提交或倒计时结束后公开票型。超时视为弃票或不行动。最高票并列时由平票者发言，其余人复投。再次平票、全员同票或全员弃票则无人出局。</p>
+    <h3>胜利条件</h3><p>淘汰所有狼人，好人获胜。屠边模式下狼人淘汰全部平民或全部在场神职即可获胜。屠城模式下狼人须淘汰全部好人。双方同时出局判好人胜。</p>
+    <h3>角色图鉴</h3>${Object.keys(names).map(g=>roleInfo(g)).join('')}`)
+}
+const roleInfo=g=>`<div class="info">${portrait(g)}<div><b>${names[g]}</b><p>${descriptions[g]}</p></div></div>`
+function tools(){
+  $('tools').innerHTML=btn('sound',icon(sound?'Volume2':'VolumeX'),'tool',false,sound?'关闭提示音':'开启提示音')+
+    btn('rules',icon('BookOpen',18)+'玩法说明','tool')+(state?btn('exit',icon('LogOut',18),'tool',false,'离开房间'):'')
+}
+const countLabels={total:'玩家人数',wolves:'狼人',villagers:'平民',gods:'神职'}
+function adjust(key,by){
+  const c={...cfg,gods:[...cfg.gods]}
+  const changeGod=n=>{if(n>0)c.gods.push(gods.find(g=>!c.gods.includes(g)));else c.gods.pop()}
+  if(key==='total') Object.assign(c,preset(c.total+by))
+  if(key==='wolves') {c.wolves+=by;c.villagers-=by}
+  if(key==='gods'){changeGod(by);c.villagers-=by}
+  if(key==='villagers'){
+    c.villagers+=by
+    if((by>0&&c.gods.length)||(by<0&&c.gods.length<4))changeGod(-by)
+    else c.wolves-=by
+  }
+  if(key==='gods' && c.gods.length===cfg.gods.length)return null
+  return valid(c)?c:null
+}
+function stepper(key) {
+  const one=n=>btn('step:'+key+':'+n,icon(n>0?'Plus':'Minus',18),'step',!adjust(key,n),(n>0?'增加':'减少')+countLabels[key])
+  return `<div class="stepper">${one(-1)}<strong>${key==='gods'?cfg.gods.length:cfg[key]}</strong>${one(1)}</div>`
+}
+function config() {
+  const row=(k,role,desc)=>`<div class="faction ${role}Row">${portrait(role)}
+    <div><b>${countLabels[k]}</b><small>${desc}</small></div>${stepper(k)}</div>`
+  return `<div class="line"><h3>${icon('Users')}玩家人数</h3>${stepper('total')}</div>
+    <div class="options presets">${[6,8,9,10,12].map(n=>btn('preset:'+n,n+' 人',cfg.total===n?'on':'')).join('')}</div>
+    <div class="divider"></div>
+    <div class="line"><h3>${icon('Swords')}阵营配置</h3>${btn('gods','神职设置'+icon('ChevronRight',15),'link')}</div>
+    <div class="factions">
+    ${row('wolves','wolf','狼人阵营')}${row('villagers','villager','好人阵营')}${row('gods','seer',cfg.gods.map(g=>names[g]).join('、')||'未启用神职')}
+    </div>
+    ${btn('settings',icon('SlidersHorizontal')+'对局设置<span>发言 '+cfg.speech+' 秒 · '+(cfg.win==='edge'?'屠边':'屠城')+'</span>'+icon('ChevronRight',16),'settings')}
+    ${primary('create','创建房间','Crown')}`
+}
+function settings() {
+  const choice=(k,label,values)=>`<h3>${label}</h3><div class="options">${values.map(([val,txt])=>btn('set:'+k+':'+val,txt,cfg[k]===val?'on':'')).join('')}</div>`
+  const seconds=ns=>ns.map(n=>[n,n+' 秒'])
+  modal('对局设置',choice('speech','每人发言时长',seconds([30,60,90,120]))+
+    choice('time','夜间行动与投票时长',seconds([20,30,45,60]))+
+    choice('win','狼人获胜条件',[['edge','屠边'],['all','屠城']])+
+    '<p>'+(cfg.win==='edge'?'淘汰全部平民或全部在场神职。':'淘汰全部好人。')+'女巫用药另计 20 秒。</p>'+primary('close','完成','Check'))
+}
+function godSet() {
+  modal('神职设置',`<p>已选 ${cfg.gods.length} 位神职，平民人数随选择自动调整。</p>${gods.map(g=>btn('god:'+g,roleInfo(g)+'<span class="check">'+(cfg.gods.includes(g)?icon('Check',16):'')+'</span>','choice '+(cfg.gods.includes(g)?'picked':''))).join('')}${primary('close','完成','Check')}`)
+}
+const nameInput=()=>`<input id="nickname" placeholder="选填，默认使用座位号" autocomplete="off" maxlength="10" value="${esc(nickname)}">`
+function home(){
+  return `<div class="tabs">${btn('createTab',icon('CirclePlus')+'创建房间',tab==='create'?'active':'')}${btn('joinTab',icon('LogIn')+'加入房间',tab==='join'?'active':'')}</div>
+    ${tab==='create'?config():`<form id="join"><label>房间号<input id="code" type="text" inputmode="numeric" maxlength="6" value="${esc(codeInput)}" placeholder="输入 6 位房间号" autocomplete="off"></label>
+    <label>我的昵称${nameInput()}</label>${primary('join','加入房间','LogIn')}</form>`}`
+}
+function roster(s,select=false) {
+  const n=s.phase==='lobby'?s.config.total:s.players.length
+  return `<div class="roster">${Array.from({length:n},(_,i)=>{
+    const id=i+1,p=s.players.find(p=>p.id===id)
+    if(!p)return '<span class="seat empty">'+icon('Users',17)+id+'号待加入</span>'
+    const edit=s.phase==='lobby' && (s.me===id||s.me===1)
+    const target=select && s.options.includes(id)
+    const tag=!p.online?'离线':s.phase==='over'?names[p.role]:!p.alive?'出局':id===s.me?'我':id===1?'房主':s.pack?.includes(id)?'同伴':''
+    const label='<span>'+id+'号 <em>'+tag+'</em></span><b>'+esc(p.name)+'</b>'
+    return btn(target?'pick:'+id:id===s.me?'rename':'kick:'+id,label,'seat '+(!p.alive?'dead ':'')+(selected===id||s.order?.[0]===id?'on ':'')+(s.me===id?'self':''),!target&&!edit)
+  }).join('')}</div>`
+}
+function lobby(s){
+  const c=s.config, host=s.me===1, ready=s.players.length===c.total&&s.players.every(p=>p.online)
+  return `<div class="roomCode"><small>房间号</small><strong>${s.code}</strong>${btn('invite',icon('QrCode')+'邀请好友','soft')}</div>
+    <p class="center">${c.total} 人 · ${c.wolves} 狼人 · ${c.villagers} 平民 · ${c.gods.length} 神职 · ${c.win==='edge'?'屠边':'屠城'}<br>${c.gods.map(g=>names[g]).join('、')||'无神职'} · 发言 ${c.speech} 秒</p>
+    <div class="line"><h3>${icon('Users')}玩家 ${s.players.length}/${c.total}</h3>${btn('rename',icon('Pencil',15)+'修改昵称','link')}</div>
+    ${roster(s)}<p class="center">${host?'请保持房主页面在前台，点击其他座位可移出玩家。':'请保持页面开启，等待房主开始游戏。'}</p>
+    ${host?primary('start',ready?'开始游戏':'等待玩家到齐','Dices',!ready):''}`
+}
+function invite() {
+  const url=location.href.split('#')[0]+'#'+state.code
+  modal('邀请好友',`<div class="center"><canvas id="qr"></canvas><h2>${state.code}</h2><p>用手机扫码，或在加入房间时输入房间号。</p></div>${primary('copy','复制邀请链接','Copy')}`)
+  QRCode.toCanvas($('qr'),url,{width:216,margin:2})
+}
+const phaseNames={deal:'确认身份',night:'夜间行动',witch:'女巫用药',dawn:'天亮了',talk:'轮流发言',vote:'放逐投票',result:'投票结果',shot:'猎人开枪',shotResult:'开枪结果',over:'对局结束'}
+function privateInfo(s) {
+  const info=s.pack?'狼队成员：'+s.pack.join('、')+' 号':s.role==='witch'?'解药 '+Number(s.save)+' · 毒药 '+Number(s.poison):s.checks.map(t=>t.id+'号 '+(t.wolf?'狼人':'好人')).join(' · ')
+  return roleInfo(s.role)+(info?'<p class="gold">'+info+'</p>':'')
+}
+function voteSummary(votes) {
+  const counts=new Map()
+  for(const [,id] of votes) counts.set(id,(counts.get(id)||0)+1)
+  return [...counts.entries()].sort((a,b)=>b[1]-a[1]).map(([id,n])=>(id?id+'号':'弃票')+' '+n+' 票').join('　')
+}
+function play(s) {
+  const {phase,options,role,move}=s
+  const own=s.players.find(p=>p.id===s.me)
+  const night=['night','witch','deal'].includes(phase)
+  let body='', choose=false, action=''
+  const confirmed=move!==undefined
+  if(phase==='deal')body=privateInfo(s)+`<p>请勿展示给他人 · 已确认 ${s.done}/${s.required}</p>`+primary('move:0',confirmed?'等待其他玩家':'确认身份','Check',confirmed)
+  else if(phase==='talk'){
+    body=`<h2>${s.order[0]} 号正在${s.tied.length?' PK ':''}发言</h2><p>剩余发言顺序 · ${s.order.join(' → ')} 号</p>`+
+      (options.length?primary('move:0','结束我的发言','Mic'):'')
+  }else if(phase==='dawn')body='<h2>'+(s.dead.length?s.dead.join('、')+' 号昨夜出局':'昨夜是平安夜')+'</h2>'
+  else if(phase==='result')body='<h2>'+s.result.text+'</h2><p class="gold">'+voteSummary(s.result.votes)+'</p><p>'+s.result.votes.map(([a,b])=>a+'号 → '+(b?b+'号':'弃票')).join('　')+'</p>'
+  else if(phase==='shotResult')body='<h2>'+s.shotText+'</h2>'
+  else if(phase==='over')body='<h2>'+s.winner+'阵营获胜</h2><p>全部身份已揭晓，可查看完整复盘。</p>'
+  else {
+    if(phase==='vote'){
+      action='投票'
+      body=`<p>${s.tied.length?'PK 候选：'+s.tied.join('、')+' 号 · ':''}已投票 ${s.done}/${s.required}</p>`
+    }else if(phase==='shot') {action='开枪';body='<p>'+s.shooter+' 号猎人可以开枪</p>'}
+    else if(phase==='witch' && role==='witch' && own.alive){
+      action='使用毒药'
+      body='<p>'+(s.save?s.kill?s.kill+' 号遭到袭击'+(s.kill===s.me&&s.day>1?'，今夜不可自救':''):'今晚无人被袭击':'解药已用完，无法得知袭击目标')+' · 毒药 '+Number(s.poison)+'</p>'
+    }else if(phase==='night'){
+      action={wolf:'袭击',seer:'查验',guard:'守护'}[role]
+      if(own.alive && s.pack)body='<p>狼队：'+s.pack.join('、')+' 号</p>'
+      if(role==='guard' && s.lastGuard)body='<p>上一晚守护了 '+s.lastGuard+' 号</p>'
+    }
+    if(s.checks.length && night)body+='<p class="gold">'+s.checks.map(c=>c.id+'号 · '+(c.wolf?'狼人':'好人')).join('　')+'</p>'
+    if(options.length) {
+      choose=options.some(n=>n>0)
+      if(choose)body+='<h3>请选择'+action+'目标</h3>'
+    }else body+='<h3>'+(confirmed?'已提交 · '+(move===0?phase==='vote'?'弃票':'不行动':move===-1?'使用解药':action+' '+move+' 号'):!own.alive?'已出局，正在观战':phase==='vote'?'PK 候选人无需投票':'请等待其他玩家行动')+'</h3>'
+  }
+  const controls=(['night','witch','shot','vote'].includes(phase)&&options.length)?
+    `<div class="options">${btn('pick:0',phase==='vote'?'弃票':'不行动',selected===0?'on':'')}${options.includes(-1)?btn('pick:-1','解药救 '+s.kill+' 号',selected===-1?'on':''):''}</div>
+     ${primary('move:'+selected,selected===null?'确认选择':selected===0?phase==='vote'?'确认弃票':'确认不行动':selected===-1?'确认使用解药':'确认'+action+' '+selected+' 号','Check',selected===null)}`:''
+  return `<div class="line"><h3>${icon(night?'Moon':'Sun')}第 ${s.day} ${night?'夜':'天'} · ${s.tied?.length&&phase==='vote'?'PK 投票':phaseNames[phase]}</h3>${s.end?'<span class="clock">'+icon('Timer',17)+'<b id="timer"></b></span>':''}</div>
+    <div class="phase">${body}</div>${roster(s,choose)}${controls}
+    <div class="line footer">${btn('identity',icon('Eye',17)+s.me+' 号 · 我的身份','link')}${btn('log',icon('History',17)+(phase==='over'?'完整复盘':'对局记录'),'link')}</div>
+    ${phase==='over'&&s.me===1?primary('again','再来一局','RotateCcw'):phase==='over'?'<p class="center">等待房主开启下一局</p>':''}`
+}
+function tick(){if($('timer')&&state)$('timer').textContent=Math.max(0,Math.ceil((state.end-Date.now()-offset)/1000))+' 秒'}
+setInterval(tick,200)
+function render(){
+  tools()
+  document.body.classList.toggle('playing',!!state)
+  $('screen').innerHTML=(busy?'<div class="busy">'+esc(busy)+' '+btn('exit','取消','link')+'</div>':'')+
+    (state?state.phase==='lobby'?lobby(state):play(state):busy?'':home())
+  tick()
+}
+function saveName(){
+  nickname=$('nickname').value.trim()
+  try{localStorage.setItem('wolfName',nickname)}catch{}
+}
+function submit(type,values={}) {net.send({type,seq:state.seq,...values})}
+document.addEventListener('submit',e=>{e.preventDefault();$(e.target.id).querySelector('.primary')?.click()})
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-do]')
+  if(!b||b.disabled)return
+  if(!audio && window.AudioContext)audio=new AudioContext()
+  if(audio?.state==='suspended')audio.resume().catch(()=>{})
+  const [a,k,v]=b.dataset.do.split(':')
+  switch(a){
+    case 'rules':return rules()
+    case 'close':return sheet.close()
+    case 'sound':
+      sound=!sound;tools();chime()
+      try{localStorage.setItem('wolfSound',sound?'1':'0')}catch{}
+      return notice(sound?'提示音已开启':'提示音已关闭')
+    case 'createTab':case 'joinTab':
+      if($('code')){codeInput=$('code').value;saveName()}
+      tab=a==='createTab'?'create':'join';break
+    case 'preset':Object.assign(cfg,preset(+k));break
+    case 'step':cfg=adjust(k,+v)||cfg;break
+    case 'settings':return settings()
+    case 'set':cfg[k]=k==='win'?v:+v;render();return settings()
+    case 'gods':return godSet()
+    case 'god':{
+      const has=cfg.gods.includes(k)
+      if(!has&&cfg.villagers===1)return notice('至少需要一名平民')
+      cfg.gods=has?cfg.gods.filter(g=>g!==k):[...cfg.gods,k]
+      cfg.villagers+=has?1:-1;render();return godSet()
+    }
+    case 'create':return net.create(cfg,nickname)
+    case 'join':
+      codeInput=$('code').value.trim();saveName()
+      if(!/^\d{6}$/.test(codeInput))return notice('请输入 6 位数字房间号')
+      return net.join(codeInput,nickname)
+    case 'rename':
+      modal('修改昵称','<form id="rename">'+nameInput()+primary('saveName','保存','Check')+'</form>')
+      $('nickname').focus();return
+    case 'saveName':saveName();if(!nickname)return notice('请填写昵称')
+      sheet.close();return submit('name',{name:nickname})
+    case 'invite':return invite()
+    case 'copy':{
+      const url=location.href.split('#')[0]+'#'+state.code
+      try{await navigator.clipboard.writeText(url);sheet.close();notice('邀请链接已复制')}
+      catch{modal('长按复制邀请链接','<input readonly value="'+esc(url)+'">')}return
+    }
+    case 'exit':
+      if(!state)return net.leave()
+      return modal(state.me===1?'解散房间？':'离开房间？','<p>'+(state.me===1?'所有玩家都会离开，当前对局将结束。':state.phase==='lobby'||state.phase==='over'?'确定要离开当前房间吗？':'对局中离开后无法重新入座，之后的操作将自动跳过。')+'</p>'+primary('leave','确认离开','LogOut'))
+    case 'leave':return net.leave()
+    case 'kick':return modal('移出 '+k+' 号玩家？',primary('remove:'+k,'确认移出','LogOut'))
+    case 'remove':sheet.close();return submit('kick',{id:+k})
+    case 'start':case 'again':return submit(a)
+    case 'pick':selected=+k;break
+    case 'move':return submit('move',{value:+k})
+    case 'identity':return modal('我的身份 · '+state.me+' 号',privateInfo(state))
+    case 'log':return modal('对局记录',state.log.map(l=>'<p>第 '+l.day+' 轮　'+esc(l.text)+'</p>').join('')||'<p>暂无公开记录</p>')
+  }
+  render()
+})
+if(!net.resume(inviteCode)) render()
+
