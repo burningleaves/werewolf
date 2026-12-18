@@ -1,8 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {room,join,advance,act,view,preset,valid,gods,adjust,roles,count,allocated} from '../src/game.js'
+import {room,join,advance,act,view,preset,valid,gods,special,adjust,roles,count,allocated} from '../src/game.js'
 function create(roles,win='edge'){
- const config={total:roles.length,wolves:roles.filter(r=>r==='wolf').length,villagers:roles.filter(r=>r==='villager').length,gods:roles.filter(r=>gods.includes(r)),win,time:30,speech:60}
+ const config={total:roles.length,wolves:roles.filter(r=>r==='wolf').length,special:roles.filter(r=>special.includes(r)),villagers:roles.filter(r=>r==='villager').length,gods:roles.filter(r=>gods.includes(r)),win,time:30,speech:60}
  const r=room('123456',config,'secret1','')
  for(let i=1;i<roles.length;i++)join(r,'secret'+(i+1),'')
  assert.ok(act(r,r.players[0],{seq:0,type:'start'}))
@@ -96,7 +96,7 @@ test('independent controls, host-only lobby edits and exact custom deck',()=>{
   for(const k of roles)assert.equal(count(changed,k),count(c,k)+Number(role===k))
   assert.deepEqual(roles.map(k=>count(adjust(changed,role,-1),k)),roles.map(k=>count(c,k)))
  }
- const config={...c,wolves:3,villagers:1,gods:[...gods,...gods]}
+ const config={...c,wolves:0,villagers:1,special:[...special,...special],gods:['seer','hunter','witch','elder','elder']}
  const r=room('123456',c,'key1','')
  for(let n=2;n<=12;n++)join(r,'key'+n,'')
  const change={seq:0,type:'configure',config}
@@ -163,5 +163,125 @@ test('random full games do not deadlock or skip vote resolutions',()=>{
    if(seq===r.seq)advance(r)
   }
   assert.equal(r.phase,'over')
+ }
+})
+const skill=(r,id,value)=>act(r,r.players[id-1],{seq:r.seq,type:'skill',value})
+function daytime(r){
+ while(['night','charm','witch','dawn'].includes(r.phase))advance(r)
+ assert.equal(r.phase,'talk')
+}
+function nextNight(r){
+ toVote(r);advance(r);advance(r)
+ assert.equal(r.phase,'night')
+}
+test('only special wolves can form the pack; checks, team and shot privacy',()=>{
+ const r=create(['king','white','beauty','seer','villager','villager','villager','villager'],'all')
+ for(const id of [1,2,3])assert.deepEqual(state(r,id).pack,[1,2,3])
+ assert.equal(state(r,4).pack,undefined)
+ assert.equal(move(r,1,3),false)
+ play(r,4,2);assert.deepEqual(state(r,4).checks,[{id:2,wolf:true}])
+ play(r,1,1);play(r,2,1);play(r,3,0);play(r,3,0)
+ assert.equal(r.shooter,1)
+ advance(r);assert.equal(r.phase,'shot')
+ assert.equal(state(r,5).players[0].role,undefined)
+ play(r,1,5);assert.ok(!r.players[4].alive)
+ advance(r);assert.equal(r.phase,'talk')
+})
+test('king voted out shoots hunter, hunter shoots second king, victory waits for shots',()=>{
+ const r=create(['king','hunter','king','villager','villager'],'all')
+ daytime(r);toVote(r);play(r,2,1);advance(r);advance(r)
+ for(const [id,target] of [[1,2],[2,3],[3,4]]){
+   assert.equal(r.shooter,id);assert.equal(r.phase,'shot')
+   play(r,id,target);advance(r)
+ }
+ assert.equal(r.winner,'好人')
+})
+test('poisoned king and exploding king cannot shoot',()=>{
+ const r=create(['king','witch','villager','villager','villager'])
+ play(r,1,1);play(r,2,1);assert.equal(r.shooter,0)
+ advance(r);assert.equal(r.winner,'好人')
+ const b=create(['king','wolf','villager','villager','villager'])
+ daytime(b);assert.ok(skill(b,1,0));advance(b)
+ assert.equal(b.phase,'night');assert.equal(b.shooter,0)
+})
+test('white king explodes only in speeches, kills target and goes to next night',()=>{
+ const r=create(['white','white','hunter','villager','villager'],'all')
+ assert.equal(skill(r,1,2),false);daytime(r)
+ assert.equal(skill(r,1,1),false);assert.equal(skill(r,4,1),false)
+ assert.ok(skill(r,1,3));assert.equal(skill(r,2,4),false)
+ assert.equal(r.phase,'event');advance(r);play(r,3,4);advance(r)
+ assert.equal(r.phase,'night');assert.equal(r.day,2)
+ daytime(r);toVote(r);assert.equal(skill(r,2,5),false)
+ play(r,5,2);advance(r);advance(r);assert.equal(r.winner,'好人')
+})
+test('knight suppresses wolf death effects and cannot duel twice',()=>{
+ for(const role of ['king','beauty','white']){
+  const r=create([role,'wolf','knight','villager','villager'],'all')
+  advance(r);if(r.phase==='charm')play(r,1,4)
+  advance(r);assert.equal(skill(r,3,3),false);assert.ok(skill(r,3,1))
+  assert.equal(r.shooter,0);assert.ok(r.players[3].alive)
+  advance(r);assert.equal(r.phase,'night');daytime(r)
+  assert.equal(skill(r,3,2),false);assert.equal(state(r,3).skill,undefined)
+ }
+})
+test('knight miss resumes current speaker and removes dead knight from voting',()=>{
+ const r=create(['wolf','knight','knight','villager','villager'])
+ daytime(r);r.order=[3,4,2,1,5]
+ assert.ok(skill(r,2,5));advance(r);assert.deepEqual(r.order,[3,4,1,5])
+ assert.ok(skill(r,3,5));advance(r)
+ assert.equal(r.phase,'over');assert.equal(r.winner,'狼人')
+})
+test('fool survives exile and speaks, cannot vote or be voted, still dies by wolf',()=>{
+ const r=create(['wolf','fool','villager','villager','villager'])
+ daytime(r);toVote(r);play(r,1,2);advance(r)
+ assert.ok(r.players[1].alive);assert.equal(state(r,3).players[1].role,'fool')
+ advance(r);daytime(r);assert.ok(r.order.includes(2))
+ toVote(r);assert.equal(state(r,2).required,4)
+ assert.equal(move(r,2,1),false);assert.equal(move(r,3,2),false)
+ advance(r);advance(r);play(r,1,2);assert.ok(!r.players[1].alive)
+})
+test('beauty can charm after voting, cannot repeat, linked deaths do not shoot',()=>{
+ const r=create(['beauty','hunter','villager','villager','villager'],'all')
+ play(r,1,0);play(r,1,3);advance(r);nextNight(r)
+ play(r,1,0);assert.equal(move(r,1,3),false);play(r,1,2)
+ advance(r);toVote(r);play(r,2,1);advance(r)
+ assert.deepEqual(r.dead,[1,2]);assert.equal(r.shooter,0)
+ advance(r);assert.equal(r.winner,'好人')
+})
+test('gravekeeper privately learns real exile only; elder skips talk and PK but retains votes',()=>{
+ const r=create(['white','wolf','grave','elder','villager','villager'],'all')
+ play(r,4,2);daytime(r);assert.ok(!r.order.includes(2));toVote(r)
+ play(r,2,1);play(r,4,2);advance(r);advance(r)
+ assert.deepEqual(r.order,[1]);toVote(r);play(r,5,1);advance(r);advance(r)
+ assert.equal(move(r,4,2),false);assert.deepEqual(state(r,3).checks,[{id:1,wolf:true}])
+ assert.deepEqual(state(r,2).checks,[])
+})
+test('bear checks surviving neighbors around the table after night kills',()=>{
+ const r=create(['bear','villager','wolf','villager','villager'])
+ play(r,3,0);assert.deepEqual(r.announcements,['熊没有咆哮'])
+ advance(r);nextNight(r);play(r,3,2);assert.deepEqual(r.announcements,['熊咆哮了'])
+})
+test('slayer ignores poison, hunts on night two, and dies for hunting good players',()=>{
+ for(const target of [1,5]){
+   const r=create(['king','slayer','witch','villager','villager'],'all')
+   assert.equal(move(r,2,1),false);play(r,1,0);play(r,3,2);assert.deepEqual(r.dead,[])
+   advance(r);nextNight(r);play(r,1,0);play(r,2,target);play(r,3,0)
+   assert.deepEqual(r.dead,[target===1?1:2]);assert.equal(r.shooter,0)
+ }
+})
+test('all roles at one table complete randomized sessions without deadlocks',()=>{
+ for(let i=0;i<80;i++){
+   const r=create([...roles,roles[i%roles.length],...['villager','villager']],'all')
+   for(let n=0;n<900 && r.phase!=='over';n++){
+     const seq=r.seq
+     for(const p of r.players){
+       const v=state(r,p.id)
+       if(v.skill && Math.random()<.08)skill(r,p.id,v.skill==='explode'?0:v.players.find(t=>t.alive&&t.id!==p.id).id)
+       else if(v.options.length)play(r,p.id,v.options[Math.floor(Math.random()*v.options.length)])
+       if(seq!==r.seq)break
+     }
+     if(seq===r.seq)advance(r)
+   }
+   assert.equal(r.phase,'over')
  }
 })

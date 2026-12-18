@@ -61,8 +61,8 @@ nav{position:absolute;top:max(24px,env(safe-area-inset-top));right:3.4vw;display
 .faction .stepper{grid-column:2;justify-content:space-between}
 .faction .stepper strong{min-width:24px}
 .faction .step{background:#10192e6b}
-.unused{filter:saturate(.46)}
-.unused .pic{opacity:.6}
+.unused{filter:saturate(.8)}
+.unused .pic{opacity:.82}
 .setup,.lineup{font-size:14px}
 .setup{margin-top:16px}
 .lineup{margin:4px 0 14px;text-wrap:balance;color:#e9cd99}
@@ -188,3 +188,36 @@ canvas{max-width:100%;border-radius:12px}
   .scene{background-size:cover,cover,100% auto;background-position:0 0,0 0,0 28%}
 }
 
+.options.categories{gap:5px;margin:7px 0 9px}
+.categories button{font-size:13px;min-height:35px;border-radius:8px}
+.factions{margin-top:0}
+.describe{grid-column:2;position:static}
+.describe:after{content:"";position:absolute;inset:0 0 56%}
+.describe:before{content:"";position:absolute;inset:0 70% 0 0}
+.faction .stepper{position:relative}
+.faction .step{z-index:1}
+.extras{font-size:13px;color:var(--gold);line-height:1.6;margin-top:8px}
+.pic:is(.king,.white,.beauty,.fool,.knight,.grave,.elder,.bear,.slayer){background-image:url(assets/extra.webp);background-size:300% 300%}
+.pic.king{background-position:0 0}
+.pic.white{background-position:50% 0}
+.pic.beauty{background-position:100% 0}
+.pic.fool{background-position:0 50%}
+.pic.knight{background-position:50% 50%}
+.pic.grave{background-position:100% 50%}
+.pic.elder{background-position:0 100%}
+.pic.bear{background-position:50% 100%}
+.pic.slayer{background-position:100% 100%}
+.kingRow{--accent:#86351f}
+.whiteRow{--accent:#225d89}
+.beautyRow{--accent:#80273e}
+.foolRow{--accent:#206356}
+.knightRow{--accent:#77522b}
+.graveRow{--accent:#275256}
+.elderRow{--accent:#543372}
+.bearRow{--accent:#47562c}
+.slayerRow{--accent:#7b3726}
+.skill{margin:14px auto 0;color:var(--gold);border-color:#cfa55e99;padding:10px 24px}
+.cancel{width:100%;margin-top:10px}
+@media(max-width:370px){.categories button{font-size:12px}.describe b{font-size:14px}}
+.packTotal{align-self:center;text-align:center;color:var(--soft);font-size:14px}
+.packTotal button{margin:0 auto;min-height:30px}

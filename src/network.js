@@ -153,6 +153,10 @@ export function connect({update,status,notice,exit}) {
       ready=true
       if(session.host) {
         host=session.host
+        host.muted??=[]
+        host.hunted??=[]
+        host.announcements??=[]
+        host.shots??=[]
         // An in-progress game saved by the original single-role version.
         if(host.save!==undefined && !host.poisoned) {
           host.protected=host.guard?[host.guard]:[]
